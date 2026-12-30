@@ -137,14 +137,14 @@ function LogTab() {
   if (view === 'late' && cur.done) return html`<${Late} d=${cur} close=${() => set({ view: '', day: '' })}/>`;
 
   const mid = me().id, mine = cur.expected === mid, self = teacher() && !cur.locked && !cur.done && (f.self ?? mine), pick = cur.locked ? cur.expected : self ? '' : f.sensei ?? (mine ? '' : cur.expected), who = f.who || [], ready = cur.locked || self || pick, kc = f.n || cur.held, exp = tname(cur.expected) || cur.teacher;
-  const chooser = !cur.locked && !self, full = teacher() || admin(), list = [];
+  const chooser = !cur.locked && !self, list = [];
   if (chooser) {
-    const S = full ? st().teachers.map((x) => ({ id: x.id, n: x.n, k: x.sub ? 'Substitute' : 'Sensei' })) : st().members.filter((m) => m.s).map((m) => ({ id: m.id, n: m.t || m.n, k: 'Sensei' }));
+    const S = st().members.filter((m) => m.s).map((m) => ({ id: m.id, n: m.t || m.n, k: 'Sensei' }));
     if (cur.expected && cur.expected !== mid && !S.some((x) => x.id === cur.expected)) S.unshift({ id: cur.expected, n: exp, k: gsOf(cur.expected) ? 'Guest sensei' : '' });
     S.filter((x) => x.id !== mid).forEach((x) => list.push({ ...x, k: x.id === cur.expected && x.id !== cur.base ? 'Teaches this day' : x.id === cur.base ? regularOf(cur) : x.k, on: x.id === pick, go: () => put({ sensei: x.id }) }));
-    list.sort((a, b) => (b.id === cur.expected) - (a.id === cur.expected) || (a.k === 'Substitute') - (b.k === 'Substitute'));
+    list.sort((a, b) => (b.id === cur.expected) - (a.id === cur.expected));
     const g = gsOf(pick), sp = pick && !g && !list.some((x) => x.id === pick);
-    if (!full) list.push({ id: 'o', n: sp ? pname(pick) : 'Senpai', k: sp ? 'Taught instead' : 'Pick a member', on: sp, go: () => set({ view: 'other' }) });
+    list.push({ id: 'o', n: sp ? pname(pick) : 'Senpai', k: sp ? 'Taught instead' : 'Pick a member', on: sp, go: () => set({ view: 'other' }) });
     if (!g || g.id !== cur.expected) list.push({ id: 'g', n: g ? g.name : 'Guest sensei', k: g ? 'Guest, tap to edit' : 'Add their details', on: !!g, go: () => set({ view: 'guest' }) });
   }
   const big = teacher() && !cur.locked && (self || mine || !cur.expected);
