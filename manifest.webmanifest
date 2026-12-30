@@ -1,0 +1,17 @@
+{
+  "name": "Fudoshin Keiko",
+  "short_name": "Fudoshin",
+  "description": "Keiko attendance for members of Fudoshin Aikido",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#131514",
+  "theme_color": "#1D3A2E",
+  "icons": [
+    { "src": "files/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "files/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "files/icon-512-mask.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
