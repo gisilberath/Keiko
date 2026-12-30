@@ -27,7 +27,7 @@ async function demoCall(req) {
     core = window.Keiko; const { demo } = await import('./demo.js'), day = manila(), old = get('demo', null);
     if (old && old.day === day) db = old.db; else { db = demo(core, day); store.out = []; }
   }
-  const now = new Date(), env = { now: now.getTime(), today: manila(), stamp: manila() + ' ' + new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Manila', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(now), pepper: 'demo', rnd: (n) => { let s = ''; while (s.length < n) s += newId(); return s.slice(0, n); } };
+  const now = new Date(), env = { mail: () => {}, now: now.getTime(), today: manila(), stamp: manila() + ' ' + new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Manila', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(now), pepper: 'demo', rnd: (n) => { let s = ''; while (s.length < n) s += newId(); return s.slice(0, n); } };
   const ans = core.run(db, JSON.parse(JSON.stringify(req)), env);
   set('demo', { day: manila(), db }); return JSON.parse(JSON.stringify(ans));
 }

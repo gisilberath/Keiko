@@ -6,9 +6,9 @@ var Keiko = (function () {
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var HOME = 'Fudoshin Dojo', VARIOUS = 'VARIOUS', LATE_DAYS = 7, STALE_DAYS = 30, SOON = 10, TRIES = 5, WAIT_MIN = 15;
 
-  // tab name, then [column title, key, type]. t = text, d = date, n = number
+  // tab name, then [column title, key, type, 'new' if the Sheet may add the column by itself]. t = text, d = date, n = number
   var TABLES = {
-    members: ['Members', [['ID', 'id', 't'], ['Name', 'name', 't'], ['Grade', 'grade', 't'], ['Tag', 'tag', 't'], ['Admin', 'admin', 't'], ['Active', 'active', 't'], ['Last grading', 'last', 'd'], ['Keiko before the app', 'before', 'n'], ['PIN', 'pin', 't']]],
+    members: ['Members', [['ID', 'id', 't'], ['Name', 'name', 't'], ['Grade', 'grade', 't'], ['Tag', 'tag', 't'], ['Admin', 'admin', 't'], ['Active', 'active', 't'], ['Last grading', 'last', 'd'], ['Keiko before the app', 'before', 'n'], ['PIN', 'pin', 't'], ['Aikikai Membership No.', 'aikikai', 't', 'new'], ['Yukyusha No.', 'yuk', 't', 'new']]],
     schedule: ['Practice days', [['Day', 'day', 't'], ['Sensei', 'sensei', 't'], ['Starts', 'from', 't'], ['Ends', 'to', 't']]],
     needs: ['Promotion requirements', [['For rank', 'rank', 't'], ['Minimum Keiko', 'keiko', 'n'], ['Minimum years since last exam', 'years', 'n']]],
     attendance: ['Attendance', [['Date', 'date', 'd'], ['Name', 'name', 't'], ['Kind', 'kind', 't'], ['Keiko attended', 'n', 'n'], ['Count as', 'count', 't'], ['Status', 'status', 't'], ['Sensei', 'sensei', 't'], ['How', 'how', 't'], ['Changed', 'at', 't'], ['Person ID', 'pid', 't'], ['Keiko ID', 'key', 't']]],
@@ -23,6 +23,7 @@ var Keiko = (function () {
     late: ['Late names', [['Date', 'date', 'd'], ['Name', 'name', 't'], ['Decision', 'decision', 't'], ['By', 'by', 't'], ['Person ID', 'pid', 't'], ['Keiko ID', 'key', 't']]],
     notices: ['Notices', [['Date', 'at', 't'], ['For', 'name', 't'], ['Label', 'label', 't'], ['Title', 'title', 't'], ['Text', 'text', 't'], ['Seen', 'seen', 't'], ['Person ID', 'pid', 't'], ['ID', 'id', 't']]],
     logins: ['System logins', [['Person ID', 'pid', 't'], ['Salt', 'salt', 't'], ['Code', 'hash', 't'], ['Must change', 'fresh', 't'], ['Wrong tries', 'fails', 'n'], ['Wait until', 'until', 'n']]],
+    settings: ['Settings', [['Setting', 'name', 't'], ['Value', 'value', 't']], 'new'],
     sessions: ['System phones', [['Code', 'hash', 't'], ['Person ID', 'pid', 't'], ['Last used', 'used', 'd']]]
   };
 
@@ -192,7 +193,7 @@ var Keiko = (function () {
       if (dayInfo(db, l.date).no) return log.push({ d: l.date, s: 'No practice that day', t: 'no' });
       log.push({ d: l.date, s: l.taught === 'Yes' ? 'You taught' : l.sensei, t: isDone ? 'no' : 'wait' });
     });
-    return { id: m.id, name: m.name, grade: m.grade, last: m.last, c: c, months: months, bonus: bonus.sort(down).slice(0, 60), mates: rank(mates), taught: rank(taught), log: log.sort(down).slice(0, 120),
+    return { id: m.id, name: m.name, grade: m.grade, aikikai: m.aikikai || '', yuk: m.yuk || '', last: m.last, c: c, months: months, bonus: bonus.sort(down).slice(0, 60), mates: rank(mates), taught: rank(taught), log: log.sort(down).slice(0, 120),
       extras: extras.map(function (x) { return { id: x.id, d: x.date, w: x.where === 'Our dojo' ? 'Our dojo' : 'Another dojo', dojo: x.dojo, s: x.sensei, note: x.notes }; }).sort(down).slice(0, 120) };
   }
   function listsOnly(db, id) { return db.lists.filter(function (l) { return l.pid === id && l.late !== 'Yes'; }); }
@@ -268,6 +269,14 @@ var Keiko = (function () {
       if (!isDate(q.date) || q.date > env.today) fail('Please pick a day that is not in the future.');
       put(db, 'extra', { id: clip(q.id, 40) || env.rnd(12), pid: me.id, name: me.name, date: q.date, where: q.where === 'Our dojo' ? 'Our dojo' : 'Another dojo', dojo: q.where === 'Our dojo' ? '' : clip(q.dojo), sensei: clip(q.sensei), notes: clip(q.notes, 300) });
     },
+    report: function (db, me, q, env) { staff(me); var r = report(db, String(q.month), env.today); r.to = setting(db, 'Report email'); r.sent = setting(db, 'Last report'); return r; },
+    reportEmail: function (db, me, q) { boss(me); var L = goodMails(q.to); setting(db, 'Report email', L.join(', ')); return { to: L.join(', ') }; },
+    sendReport: function (db, me, q, env) { // to the default address, or to the ones the sensei typed for this report
+      staff(me); var L = goodMails(q.to == null ? setting(db, 'Report email') : q.to), to = L.join(','); if (!to) fail('Please add an email address first.');
+      var r = report(db, String(q.month), env.today), m = letter(r, sname(db, me.id), env.today); m.to = to;
+      try { env.mail(m); } catch (e) { fail('Google did not send the email. The dojo admin may need to allow emails with "Set up the app" in the Google Sheet.'); }
+      var sent = r.label + ', sent by ' + me.name + ' on ' + long(env.today) + ' to ' + L.join(', '); setting(db, 'Last report', sent); return { sent: sent };
+    },
     person: function (db, me, q, env) { staff(me); var m = person(db, q.id); if (!m) fail('Member not found.'); return record(db, m, env.today); },
 
     // ----- senseis
@@ -324,15 +333,18 @@ var Keiko = (function () {
       if (!i.on) fail('There is no Keiko on that day.');
       var k = by(db.keiko, 'key', d); if (k && /confirmed/i.test(k.status)) fail('That Keiko is already confirmed.');
       if (to === 'none') {
-        if (me.tag !== 'Sensei') fail('Only a sensei can do this.');
+        if (me.tag !== 'Sensei' && !yes(me.admin)) fail('Only a sensei or a dojo admin can do this.');
+        if (k && k.status === 'No practice') return;
+        if (i.expected && i.expected !== me.id) tell(db, env, i.expected, 'Teaching', short(d) + ' is marked as no practice', 'Changed by ' + sname(db, me.id) + '.');
         k = k || { key: d, date: d, sids: '', sensei: '', at: '', admin: '', decision: '' }; k.status = 'No practice'; k.by = me.name; k.at = env.stamp; put(db, 'keiko', k); return;
       }
       if (i.locked) fail('The sensei of a seminar or event is changed where it was registered.');
       var t = person(db, to), take = to === me.id && me.tag === 'Sensei';
       if (!t || !active(t) || t.tag === 'Member') fail('Please choose a sensei or a substitute.');
-      if (!(i.base === me.id || i.expected === me.id || take || (i.no && me.tag === 'Sensei'))) fail('You cannot change who teaches on that day.');
+      if (!(i.base === me.id || i.expected === me.id || take || (i.no && (me.tag === 'Sensei' || (yes(me.admin) && to === i.expected))))) fail('You cannot change who teaches on that day.');
       if (k && k.status === 'No practice') { k.status = 'Open'; k.by = me.name; k.at = env.stamp; k._d = true; }
-      var old = i.expected, s = by(db.subs, 'date', d); if (old === to) return;
+      var old = i.expected, s = by(db.subs, 'date', d);
+      if (old === to) { if (i.no && to !== me.id) tell(db, env, to, 'Teaching', short(d) + ' is on again', 'Changed by ' + sname(db, me.id) + '.'); return; }
       s = s || { date: d }; s.sid = to; s.name = t.name; s.forId = i.base; s.forName = i.base ? sname(db, i.base) : ''; s.byName = me.name; put(db, 'subs', s);
       uniq([to, old, i.base]).forEach(function (id) {
         if (!id || id === me.id) return;
@@ -401,9 +413,13 @@ var Keiko = (function () {
       if (q.before !== '' && q.before != null && !(+q.before >= 0 && +q.before < 100000)) fail('Keiko before the app must be a number.');
       if (GRADES.indexOf(q.grade) < 0) fail('Please choose a grade.');
       if (m && q.active === false && yes(m.admin)) lastAdmin(db, m);
+      [['aikikai', 'Aikikai Membership No.'], ['yuk', 'Yukyusha No.']].forEach(function (x) {
+        var v = clip(q[x[0]], 40), other = v && db.members.filter(function (o) { return o !== m && key(o[x[0]]) === key(v); })[0]; if (other) fail(other.name + ' already has this ' + x[1]);
+      });
       var isNew = !m; if (isNew) { m = { id: db.nextId(), admin: 'No', pin: '' }; }
       if (!isNew && m.name !== name) db.schedule.forEach(function (s) { if (key(s.sensei) === key(m.name)) { s.sensei = name; s._d = true; } });
       m.name = name; m.grade = q.grade; m.last = q.last || ''; m.before = q.before === '' || q.before == null ? '' : Math.round(+q.before); m.active = q.active === false ? 'No' : 'Yes';
+      if (q.aikikai != null) m.aikikai = clip(q.aikikai, 40); if (q.yuk != null) m.yuk = clip(q.yuk, 40);
       put(db, 'members', m); tag(db, m, q.tag);
       if (q.pin) newPin(db, env, m, String(q.pin), true);
       if (!active(m)) dropPhones(db, m.id);
@@ -413,7 +429,8 @@ var Keiko = (function () {
     saveSchedule: function (db, me, q) {
       boss(me); (q.days || []).forEach(function (x) {
         if (DAYS.indexOf(x.day) < 0) return; var m = person(db, x.sid), r = by(db.schedule, 'day', x.day) || { day: x.day };
-        r.sensei = m ? m.name : 'No practice'; r.from = clip(x.from, 12); r.to = clip(x.to, 12); put(db, 'schedule', r);
+        if (x.sid !== '?') r.sensei = m ? m.name : 'No practice'; // ? = a name in the Sheet that is not in Members, left as typed
+        r.from = clip(x.from, 12); r.to = clip(x.to, 12); put(db, 'schedule', r);
       });
     },
     decide: function (db, me, q, env) {
@@ -442,6 +459,65 @@ var Keiko = (function () {
     put(db, t, { id: (t === 'guests' ? 'G' : 'S') + clip(q.id, 40).replace(/[^A-Za-z0-9]/g, '').slice(1), name: name.replace(/,/g, ' '), grade: clip(q.grade, 40), dojo: clip(q.dojo), event: clip(q.event), aikikai: clip(q.aikikai, 40), yuk: clip(q.yuk, 40), other: clip(q.other, 300), by: me.name });
   }
 
+  // ---------- the monthly report
+  function setting(db, name, v) { var r = by(db.settings, 'name', name); if (v !== undefined) { r = r || { name: name }; r.value = v; put(db, 'settings', r); } return r ? r.value : ''; }
+  function mails(v) { return clip(v, 600).split(/[,; ]+/).filter(Boolean); }
+  function goodMails(v) {
+    var L = uniq(mails(v)); if (L.length > 5) fail('Please use 5 email addresses or fewer.');
+    L.forEach(function (x) { if (!/^[^\s@,;<>"']+@[^\s@,;<>"']+\.[^\s@,;<>"'.]{2,}$/.test(x)) fail('This email address does not look right: ' + x); }); return L;
+  }
+  function monthName(m) { return MONTHS[+m.slice(5) - 1] + ' ' + m.slice(0, 4); }
+  function monthBefore(m) { return new Date(Date.UTC(+m.slice(0, 4), +m.slice(5) - 2, 1)).toISOString().slice(0, 7); }
+  function report(db, month, today) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month > today.slice(0, 7)) fail('Please choose a month.');
+    var inM = function (d) { return String(d).slice(0, 7) === month; }, prev = monthBefore(month), held = [], waiting = [], off = [], guests = 0;
+    db.keiko.forEach(function (k) {
+      if (!inM(k.date)) return;
+      if (k.status === 'No practice') return off.push(k.date);
+      if (k.status !== 'Confirmed') return;
+      var A = db.attendance.filter(function (a) { return a.key === k.key && a.status === 'Confirmed' && a.kind !== 'Sensei'; }), g = A.filter(function (a) { return !person(db, a.pid); }).length; guests += g;
+      held.push({ d: k.date, s: k.sensei, n: A.length - g, g: g });
+    });
+    held.sort(function (a, b) { return a.d < b.d ? -1 : 1; });
+    uniq(db.lists.filter(function (l) { return inM(l.date); }).map(function (l) { return l.date; })).sort().forEach(function (d) { if (off.indexOf(d) < 0 && !sessionsOn(db, d).every(done)) waiting.push(d); });
+    var dates = uniq(held.map(function (h) { return h.d; })), rows = db.members.filter(active).map(function (m) {
+      var R = rowsOf(db, m.id), c = counts(db, m, today), on = {}, n = 0, p = 0, y = 0, taught = 0, last = '';
+      R.forEach(function (r) {
+        if (r.date > last) last = r.date;
+        if (r.count === 'Fudoshin' && r.date.slice(0, 7) === prev) p++;
+        if (r.count === 'Fudoshin' && r.date.slice(0, 4) === month.slice(0, 4)) y++;
+        if (!inM(r.date)) return;
+        if (r.kind === 'Sensei') { taught++; on[r.date] = on[r.date] || 'T'; } else on[r.date] = 'X';
+        if (r.count === 'Fudoshin') n++;
+      });
+      return { id: m.id, n: m.name, g: m.grade, last: m.last, month: n, prev: p, taught: taught, year: y, since: c.known ? c.since : null, vouched: c.vouched, next: c.next, need: c.need, text: c.text, ready: c.ready, seen: last, on: on };
+    }).sort(function (a, b) { return GRADES.indexOf(b.g) - GRADES.indexOf(a.g) || (a.n < b.n ? -1 : 1); });
+    return { month: month, label: monthName(month), prevLabel: monthName(prev), held: held, waiting: waiting, off: off.sort(), guests: guests, dates: dates, rows: rows, came: rows.filter(function (r) { return Object.keys(r.on).length; }).length,
+      promoted: db.promotions.filter(function (x) { return inM(x.date) && !/undone|cancel|removed/i.test(x.status); }).map(function (x) { return { n: x.name, to: x.to, d: x.date }; }) };
+  }
+  function esc(x) { return String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function letter(r, who, today) { // the email: a page, the same in plain words, and a table for Excel
+    var th = 'style="text-align:left;padding:6px 8px;border-bottom:2px solid #1D3A2E;font-size:13px;vertical-align:bottom"', td = 'style="padding:6px 8px;border-bottom:1px solid #DDE2DE;font-size:14px;vertical-align:top"';
+    function table(H, B) { return '<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin:8px 0 22px"><tr>' + H.map(function (h) { return '<th ' + th + '>' + esc(h) + '</th>'; }).join('') + '</tr>' + B.map(function (b) { return '<tr>' + b.map(function (c) { return '<td ' + td + '>' + esc(c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>'; }
+    function h2(t) { return '<h2 style="font-size:18px;margin:0;color:#1D3A2E">' + esc(t) + '</h2>'; }
+    function p(t) { return '<p style="margin:4px 0 14px;font-size:14px">' + esc(t) + '</p>'; }
+    function since(x) { return x.since == null ? 'Older count not added' : x.since; }
+    function day(d) { return d ? long(d) : ''; }
+    var total = r.held.reduce(function (a, h) { return a + h.n; }, 0), sum = [r.held.length + ' Keiko confirmed', r.held.length ? 'about ' + Math.round(total / r.held.length * 10) / 10 + ' members per Keiko' : '', r.came + ' of ' + r.rows.length + ' active members came', r.guests ? r.guests + (r.guests === 1 ? ' guest visit' : ' guest visits') : ''].filter(Boolean).join(', ') + '.';
+    var notes = [r.waiting.length ? 'Not confirmed yet, so not counted: ' + r.waiting.map(short).join(', ') + '.' : '', r.off.length ? 'No practice: ' + r.off.map(short).join(', ') + '.' : '', r.promoted.length ? 'Promoted: ' + r.promoted.map(function (x) { return x.n + ' to ' + x.to; }).join(', ') + '.' : ''].filter(Boolean);
+    var html = '<div style="font-family:Arial,Helvetica,sans-serif;color:#1B1F1D;max-width:900px"><div style="background:#1D3A2E;color:#F1F3EF;padding:16px 18px;margin-bottom:16px"><div style="font-size:21px;font-weight:bold">Fudoshin Keiko, ' + esc(r.label) + '</div><div style="font-size:14px;margin-top:3px">Sent by ' + esc(who) + ' on ' + esc(long(today)) + '</div></div>'
+      + h2('Attendance summary') + p(sum) + notes.map(p).join('')
+      + (r.held.length ? table(['Date', 'Sensei', 'Members', 'Guests'], r.held.map(function (h) { return [long(h.d), h.s, h.n, h.g || '']; })) + h2('Who came') + p('X = attended, T = taught') + table(['Member'].concat(r.dates.map(short), 'Total'), r.rows.map(function (x) { return [x.n].concat(r.dates.map(function (d) { return x.on[d] || ''; }), Object.keys(x.on).length || ''); })) : '')
+      + h2('Progress of every active member') + p('Counts are as of ' + long(today) + '. The minimum is only a guide, and the sensei decides who is ready.')
+      + table(['Member', 'Grade', 'Last grading', monthOnly(r.month), monthOnly(monthBefore(r.month)), 'In ' + r.month.slice(0, 4), 'Since last grading', 'Next rank', 'Progress', 'Last Keiko'], r.rows.map(function (x) { return [x.n, x.g, day(x.last), x.month, x.prev, x.year, since(x) + (x.since != null && x.need ? ' of ' + x.need : ''), x.next, x.text, day(x.seen)]; }))
+      + p('The attached table opens in Excel. Please keep this report private, because it has members’ names and records.') + '</div>';
+    function cell(v) { v = v == null ? '' : v; if (typeof v === 'number') return String(v); v = String(v); if (/^[=+\-@\t]/.test(v)) v = "'" + v; return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+    var csv = [['Member', 'Grade', 'Last grading', 'Keiko in ' + r.label, 'Keiko in ' + r.prevLabel, 'Keiko in ' + r.month.slice(0, 4), 'Since last grading', 'Confirmed in the app', 'Next rank', 'Minimum Keiko', 'Progress', 'Last Keiko'].concat(r.dates)].concat(r.rows.map(function (x) { return [x.n, x.g, x.last, x.month, x.prev, x.year, x.since, x.vouched, x.next, x.need, x.text, x.seen].concat(r.dates.map(function (d) { return x.on[d] || ''; })); })).map(function (l) { return l.map(cell).join(','); }).join('\r\n');
+    var text = 'Fudoshin Keiko, ' + r.label + '\nSent by ' + who + '\n\n' + [sum].concat(notes).join('\n') + '\n\n' + r.rows.map(function (x) { return x.n + ', ' + x.g + ': ' + x.month + ' Keiko, ' + x.year + ' in ' + r.month.slice(0, 4) + '. ' + x.text + '.'; }).join('\n');
+    return { subject: 'Fudoshin Keiko report, ' + r.label, html: html, text: text, csv: csv, file: 'Fudoshin Keiko ' + r.month + '.csv' };
+  }
+  function monthOnly(m) { return MONTHS[+m.slice(5) - 1]; }
+
   // ---------- PINs and phones
   function hashPin(env, salt, pin) { var h = salt + '|' + pin + '|' + env.pepper; for (var i = 0; i < 300; i++) h = sha(h + salt); return h; }
   function newPin(db, env, m, pin, fresh) {
@@ -466,7 +542,7 @@ var Keiko = (function () {
 
   // ---------- what one person may see
   function view(db, me, env) {
-    var today = env.today, isStaff = me.tag === 'Sensei' || yes(me.admin), admin = yes(me.admin), login1 = by(db.logins, 'pid', me.id), out = { today: today };
+    var today = env.today, isStaff = me.tag === 'Sensei' || yes(me.admin), admin = yes(me.admin), login1 = by(db.logins, 'pid', me.id), out = { today: today, cancels: true };
     out.me = { id: me.id, name: me.name, grade: me.grade, tag: me.tag, admin: admin, fresh: !!login1 && login1.fresh === 'Yes', shown: me.tag === 'Sensei' ? sname(db, me.id) : me.name };
     if (out.me.fresh) return out;
     var live = db.members.filter(active).sort(function (a, b) { return a.name < b.name ? -1 : 1; });
@@ -520,8 +596,8 @@ var Keiko = (function () {
       if (!out.teachers) out.teachers = live.filter(function (m) { return m.tag !== 'Member'; }).map(function (m) { return { id: m.id, n: sname(db, m.id), sub: m.tag === 'Substitute' }; });
     }
     if (admin) {
-      out.all = db.members.map(function (m) { return { id: m.id, name: m.name, grade: m.grade, tag: m.tag, admin: yes(m.admin), active: active(m), last: m.last, before: m.before == null ? '' : m.before, pin: m.pin || '' }; }).sort(function (a, b) { return (b.active - a.active) || (a.name < b.name ? -1 : 1); });
-      out.schedule = DAYS.slice(1).concat(DAYS[0]).map(function (x) { var r = by(db.schedule, 'day', x) || {}, m = r.sensei && byName(db, r.sensei); return { day: x, sid: m ? m.id : '', from: r.from || '', to: r.to || '' }; });
+      out.all = db.members.map(function (m) { return { id: m.id, name: m.name, grade: m.grade, tag: m.tag, admin: yes(m.admin), active: active(m), last: m.last, before: m.before == null ? '' : m.before, pin: m.pin || '', aikikai: m.aikikai || '', yuk: m.yuk || '' }; }).sort(function (a, b) { return (b.active - a.active) || (a.name < b.name ? -1 : 1); });
+      out.schedule = DAYS.slice(1).concat(DAYS[0]).map(function (x) { var r = by(db.schedule, 'day', x) || {}, m = r.sensei && byName(db, r.sensei); return { day: x, sid: m ? m.id : '', miss: !m && r.sensei && r.sensei !== 'No practice' ? String(r.sensei) : '', from: r.from || '', to: r.to || '' }; });
     }
     return out;
   }

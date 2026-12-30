@@ -5,8 +5,9 @@ export function demo(Keiko, today) {
   const ago = (n) => add(today, -n);
   M('M001', 'Ren Mori', '5th Dan', 'Sensei', ago(1900), 400); M('M002', 'Lea Costa', '4th Dan', 'Sensei', ago(1200), 310);
   M('M003', 'Elif Demir', '2nd Kyu', 'Substitute', ago(200), 25, { admin: 'Yes' }); M('M004', 'Jun Watanabe', '1st Dan', 'Substitute', ago(440), 63); M('M005', 'Sam Okada', '1st Kyu', 'Member', ago(300), 52);
-  M('M006', 'Mika Torres', '3rd Kyu', 'Member', ago(290), 21); M('M007', 'Lena Fischer', '4th Kyu', 'Member', ago(150), 5); M('M008', 'Noor Haddad', '5th Kyu', 'Member', ago(180), 9); M('M009', 'Paulo Reis', '6th Kyu', 'Member', ago(185), ''); M('M010', 'Tom Becker', '2nd Kyu', 'Member', ago(260), 40);
+  M('M006', 'Mika Torres', '3rd Kyu', 'Member', ago(290), 21, { aikikai: 'Sample 0201', yuk: 'Sample 0202' }); M('M007', 'Lena Fischer', '4th Kyu', 'Member', ago(150), 5); M('M008', 'Noor Haddad', '5th Kyu', 'Member', ago(180), 9); M('M009', 'Paulo Reis', '6th Kyu', 'Member', ago(185), ''); M('M010', 'Tom Becker', '2nd Kyu', 'Member', ago(260), 40);
   D.forEach((day) => db.schedule.push({ day, sensei: { Tuesday: 'Ren Mori', Thursday: 'Lea Costa', Saturday: 'Ren Mori' }[day] || 'No practice', from: '6:45pm', to: '8:15pm' }));
+  db.settings.push({ name: 'Report email', value: 'dojo@example.com' });
   const need = { '6th Kyu': 15, '5th Kyu': 20, '4th Kyu': 25, '3rd Kyu': 40, '2nd Kyu': 80, '1st Kyu': 80, '1st Dan': 100, '2nd Dan': 200 };
   Keiko.GRADES.slice(1).forEach((rank) => db.needs.push({ rank, keiko: need[rank] ?? '', years: { '2nd Dan': 2, '3rd Dan': 3, '4th Dan': 4 }[rank] ?? '' }));
   db.guests.push({ id: 'Gdemo1', name: 'Nadia Karim', grade: '2nd Kyu', dojo: 'Cebu', aikikai: 'Sample 0001', yuk: '', other: '', by: 'Sam Okada' }, { id: 'Gdemo2', name: 'Oscar Lind', grade: '1st Dan', dojo: 'Stockholm, Sweden', aikikai: '', yuk: 'Sample 0102', other: '', by: 'Sam Okada' });

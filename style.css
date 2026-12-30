@@ -117,3 +117,14 @@ select.in,.sel{appearance:none;background-image:url("data:image/svg+xml,%3Csvg x
 @media(max-height:760px){.hero{height:calc(190px + env(safe-area-inset-top))}.hero .l{width:96px;bottom:82px}.hero .k1{width:56px;bottom:10px}.hero .k2{right:92px;width:24px}.hero h1{font-size:30px}.hero .n{bottom:14px}.keys button{min-height:44px}.login{gap:9px;padding-top:12px}}
 @media(prefers-reduced-motion:no-preference){.pop{animation:up .18s ease-out}@keyframes up{from{transform:translateY(24px);opacity:.6}}}
 @media(max-width:350px){.head{gap:8px;padding-inline:12px}.head img{width:30px;height:30px}.head h1{font-size:20px}.head p{font-size:13px}.hbs{gap:6px}.hb{padding:0 8px;font-size:14px}main{padding-inline:12px}}
+/* the photo behind every screen: it stays still, the lists move over it */
+#app{background:none;isolation:isolate}
+#app::before{content:"";position:absolute;inset:calc(82px + env(safe-area-inset-top)) 0 0;z-index:-1;background:linear-gradient(rgba(19,21,20,.55),rgba(19,21,20,.55)),#131514 url(files/osensei.jpg) 42% 0/cover no-repeat}
+#app:has(.hero)::before{top:calc(240px + env(safe-area-inset-top))}
+@media(max-height:760px){#app:has(.hero)::before{top:calc(186px + env(safe-area-inset-top))}}
+.foot{background:none}.card,.list{background:rgba(30,33,32,.8)}
+main,.foot{--mut:#C3C8C4;text-shadow:0 1px 3px rgba(0,0,0,.55)}
+.foot .btn,.sel,.in{text-shadow:none}
+/* waiting: the rolling figure, or words for people who turned animations off */
+.wait{display:flex;justify-content:center}.wait .roll{display:block;height:42px;width:auto}.wait .w{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(prefers-reduced-motion:reduce){.wait .roll{display:none}.wait .w{position:static;width:auto;height:auto;clip-path:none}}
