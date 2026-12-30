@@ -8,7 +8,7 @@ var Keiko = (function () {
 
   // tab name, then [column title, key, type, 'new' if the Sheet may add the column by itself]. t = text, d = date, n = number
   var TABLES = {
-    members: ['Members', [['ID', 'id', 't'], ['Name', 'name', 't'], ['Grade', 'grade', 't'], ['Tag', 'tag', 't'], ['Admin', 'admin', 't'], ['Active', 'active', 't'], ['Last grading', 'last', 'd'], ['Keiko before the app', 'before', 'n'], ['PIN', 'pin', 't'], ['Aikikai Membership No.', 'aikikai', 't', 'new'], ['Yukyusha No.', 'yuk', 't', 'new']]],
+    members: ['Members', [['ID', 'id', 't'], ['Name', 'name', 't'], ['Grade', 'grade', 't'], ['Tag', 'tag', 't'], ['Admin', 'admin', 't'], ['Active', 'active', 't'], ['Last grading', 'last', 'd'], ['Keiko before the app', 'before', 'n'], ['PIN', 'pin', 't'], ['Aikikai Membership No.', 'aikikai', 't', 'new'], ['Yukyusha No.', 'yuk', 't', 'new'], ['Share extra Keiko details', 'share', 't', 'new']]],
     schedule: ['Practice days', [['Day', 'day', 't'], ['Sensei', 'sensei', 't'], ['Starts', 'from', 't'], ['Ends', 'to', 't']]],
     needs: ['Promotion requirements', [['For rank', 'rank', 't'], ['Minimum Keiko', 'keiko', 'n'], ['Minimum years since last exam', 'years', 'n']]],
     attendance: ['Attendance', [['Date', 'date', 'd'], ['Name', 'name', 't'], ['Kind', 'kind', 't'], ['Keiko attended', 'n', 'n'], ['Count as', 'count', 't'], ['Status', 'status', 't'], ['Sensei', 'sensei', 't'], ['How', 'how', 't'], ['Changed', 'at', 't'], ['Person ID', 'pid', 't'], ['Keiko ID', 'key', 't']]],
@@ -155,7 +155,14 @@ var Keiko = (function () {
     var c = { year: days.filter(function (d) { return d.slice(0, 4) === y; }).length, vouched: since.length, known: known, since: before + since.length, next: next, need: need.keiko === '' || need.keiko == null ? null : +need.keiko, ready: false };
     var exam = need.years ? (m.last ? addYears(m.last, +need.years) : '') : null; // null: no time rule
     c.exam = exam;
+    c.byYears = GRADES.indexOf(next) > GRADES.indexOf('4th Dan') && c.need === null && +need.years > 0; // above 4th Dan only the years count, the Keiko are a personal record
     if (!next) c.text = 'Highest rank';
+    else if (none) c.text = 'Grade not added yet';
+    else if (c.byYears) {
+      c.text = !m.last ? 'Last grading not known yet' : exam > today ? 'Exam from ' + long(exam).slice(4) : 'Ready';
+      c.ready = c.text === 'Ready'; if (c.ready) c.reached = exam;
+      c.soon = !!m.last && !c.ready && diff(exam, today) <= 92;
+    }
     else if (c.need === null) c.text = 'Minimum not set yet';
     else if (!known) c.text = 'Older count not added yet';
     else if (exam === '') c.text = 'Last grading not known yet';
@@ -169,7 +176,8 @@ var Keiko = (function () {
     }
     return c;
   }
-  function record(db, m, today) {
+  // forOther: a sensei or admin is looking. They get only the number of extra Keiko, unless the member shares the details
+  function record(db, m, today, forOther) {
     var rows = rowsOf(db, m.id), extras = db.extra.filter(function (x) { return x.pid === m.id; }), c = counts(db, m, today), months = [], i, y = +today.slice(0, 4), mo = +today.slice(5, 7) - 1;
     for (i = 5; i >= 0; i--) { var t = new Date(Date.UTC(y, mo - i, 1)).toISOString().slice(0, 7); months.push({ m: t, l: MONTHS[+t.slice(5) - 1], n: 0, b: 0, x: 0 }); }
     function slot(d) { return by(months, 'm', d.slice(0, 7)) || {}; }
@@ -194,7 +202,8 @@ var Keiko = (function () {
       log.push({ d: l.date, s: l.taught === 'Yes' ? 'You taught' : l.sensei, t: isDone ? 'no' : 'wait' });
     });
     return { id: m.id, name: m.name, grade: m.grade, aikikai: m.aikikai || '', yuk: m.yuk || '', last: m.last, c: c, months: months, bonus: bonus.sort(down).slice(0, 60), mates: rank(mates), taught: rank(taught), log: log.sort(down).slice(0, 120),
-      extras: extras.map(function (x) { return { id: x.id, d: x.date, w: x.where === 'Our dojo' ? 'Our dojo' : 'Another dojo', dojo: x.dojo, s: x.sensei, note: x.notes }; }).sort(down).slice(0, 120) };
+      xn: extras.length, share: yes(m.share),
+      extras: (forOther && !yes(m.share) ? [] : extras).map(function (x) { return { id: x.id, d: x.date, w: x.where === 'Our dojo' ? 'Our dojo' : 'Another dojo', dojo: x.dojo, s: x.sensei, note: x.notes }; }).sort(down).slice(0, 120) };
   }
   function listsOnly(db, id) { return db.lists.filter(function (l) { return l.pid === id && l.late !== 'Yes'; }); }
 
@@ -225,6 +234,17 @@ var Keiko = (function () {
     for (var k in v) a[k] = v[k];
     a.at = env.stamp; a.how = how;
     return put(db, 'attendance', a);
+  }
+  // how a sensei counts a Keiko they taught: what they chose, else as it is now, else what they said when they logged it
+  var COUNT = ['Bonus', 'Fudoshin', 'None'];
+  function countOf(db, s, t) {
+    var a = db.attendance.filter(function (x) { return x.key === s.key && x.pid === t && x.status === 'Confirmed' && x.kind === 'Sensei'; })[0], l = s.lists.filter(function (x) { return x.pid === t && x.taught === 'Yes'; })[0];
+    return a && COUNT.indexOf(a.count) >= 0 ? a.count : l && COUNT.indexOf(l.count) >= 0 ? l.count : 'Bonus';
+  }
+  // when a second Keiko on the same day is left as the only one, it is the one that counts
+  function oneADay(db, id, date) {
+    var on = db.attendance.filter(function (a) { return a.pid === id && a.date === date && a.status === 'Confirmed'; });
+    if (!on.some(function (a) { return a.count === 'Fudoshin'; })) on.filter(function (a) { return a.kind !== 'Sensei'; }).slice(0, 1).forEach(function (a) { a.count = 'Fudoshin'; a._d = true; });
   }
   function keikoRow(db, s) { return s.row || (s.row = by(db.keiko, 'key', s.key)) || (s.row = { key: s.key, date: s.date, sids: '', sensei: '', status: 'Open', by: '', at: '', admin: '', decision: '' }); }
 
@@ -269,6 +289,7 @@ var Keiko = (function () {
       if (!isDate(q.date) || q.date > env.today) fail('Please pick a day that is not in the future.');
       put(db, 'extra', { id: clip(q.id, 40) || env.rnd(12), pid: me.id, name: me.name, date: q.date, where: q.where === 'Our dojo' ? 'Our dojo' : 'Another dojo', dojo: q.where === 'Our dojo' ? '' : clip(q.dojo), sensei: clip(q.sensei), notes: clip(q.notes, 300) });
     },
+    shareExtra: function (db, me, q) { me.share = q.on ? 'Yes' : 'No'; me._d = true; }, // each member decides for themselves
     report: function (db, me, q, env) { staff(me); var r = report(db, String(q.month), env.today); r.to = setting(db, 'Report email'); r.sent = setting(db, 'Last report'); return r; },
     reportEmail: function (db, me, q) { boss(me); var L = goodMails(q.to); setting(db, 'Report email', L.join(', ')); return { to: L.join(', ') }; },
     sendReport: function (db, me, q, env) { // to the default address, or to the ones the sensei typed for this report
@@ -277,7 +298,7 @@ var Keiko = (function () {
       try { env.mail(m); } catch (e) { fail('Google did not send the email. The dojo admin may need to allow emails with "Set up the app" in the Google Sheet.'); }
       var sent = r.label + ', sent by ' + me.name + ' on ' + long(env.today) + ' to ' + L.join(', '); setting(db, 'Last report', sent); return { sent: sent };
     },
-    person: function (db, me, q, env) { staff(me); var m = person(db, q.id); if (!m) fail('Member not found.'); return record(db, m, env.today); },
+    person: function (db, me, q, env) { staff(me); var m = person(db, q.id); if (!m) fail('Member not found.'); return record(db, m, env.today, m.id !== me.id); },
 
     // ----- senseis
     confirm: function (db, me, q, env) {
@@ -306,16 +327,18 @@ var Keiko = (function () {
         if (row.status !== 'Confirmed') s.lists.forEach(function (l) { if (l.taught !== 'Yes' && !isT(l.pid) && !want[l.pid] && !before[l.pid]) out(l.pid); });
       }
       function out(id) { tell(db, env, id, 'Removed', boss + ' removed you from ' + title, 'This Keiko does not count in your records. If you were there, please talk to ' + boss + '.'); }
-      s.teachers.forEach(function (t) { if (person(db, t)) { var l = sent[t]; mark(db, env, s, t, s.info.held, 'Taught', true, l && l.taught === 'Yes' ? l.count : 'Bonus'); } });
-      // when a second Keiko on the same day is left as the only one, it is the one that counts
-      Object.keys(before).forEach(function (id) {
-        var on = db.attendance.filter(function (a) { return a.pid === id && a.date === s.date && a.status === 'Confirmed'; });
-        if (!on.some(function (a) { return a.count === 'Fudoshin'; })) on.filter(function (a) { return a.kind !== 'Sensei'; }).slice(0, 1).forEach(function (a) { a.count = 'Fudoshin'; a._d = true; });
-      });
+      s.teachers.forEach(function (t) { if (person(db, t)) mark(db, env, s, t, s.info.held, 'Taught', true, t === me.id && COUNT.indexOf(q.count) >= 0 ? q.count : countOf(db, s, t)); });
+      Object.keys(before).forEach(function (id) { oneADay(db, id, s.date); });
       row.sids = s.teachers.join(', '); row.sensei = s.teachers.map(function (t) { return sname(db, t); }).join(', ');
       row.status = part && row.status !== 'Confirmed' ? 'Partly confirmed' : 'Confirmed'; row.by = me.name; row.at = env.stamp;
       row.admin = s.teachers.indexOf(me.id) < 0 && !(guestTaught(db, s) && me.tag === 'Sensei') ? 'Yes' : 'No';
       put(db, 'keiko', row);
+    },
+    myCount: function (db, me, q, env) { // the sensei changes how a confirmed Keiko they taught counts for them
+      var s = sessionsOn(db, String(q.date)).filter(function (x) { return x.key === q.key; })[0];
+      if (!s || !done(s) || s.teachers.indexOf(me.id) < 0) fail('Only the sensei of that Keiko can change this.');
+      if (COUNT.indexOf(q.count) < 0) fail('Please choose how to count it.');
+      mark(db, env, s, me.id, s.info.held, 'Taught', true, q.count); oneADay(db, me.id, s.date);
     },
     lateName: function (db, me, q, env) {
       var s = sessionsOn(db, String(q.date)).filter(function (x) { return x.key === q.key; })[0];
@@ -528,7 +551,7 @@ var Keiko = (function () {
   function dropPhones(db, pid) { db.sessions.forEach(function (s) { if (s.pid === pid) { s.pid = ''; s.hash = ''; s._d = true; } }); }
   function login(db, q, env) {
     var m = byName(db, q.name), l = m && by(db.logins, 'pid', m.id), bad = 'The name or PIN is not right.';
-    if (!m || !active(m) || !l) fail(bad, 'bad');
+    if (!m || !l) fail(bad, 'bad');
     if (+l.until > env.now) fail('The PIN was wrong 5 times.', 'wait:' + Math.ceil((l.until - env.now) / 60000));
     if (hashPin(env, l.salt, String(q.pin)) !== l.hash) {
       l.fails = (+l.fails || 0) + 1; l._d = true;
@@ -536,6 +559,7 @@ var Keiko = (function () {
       return { error: bad, code: 'bad' };
     }
     l.fails = 0; l.until = 0; l._d = true;
+    if (!active(m)) return { error: 'Your membership is set to inactive. Please talk to your sensei or the dojo admin.', code: 'inactive' }; // only after the right PIN
     var token = env.rnd(40), free = by(db.sessions, 'pid', '') || {}; free.hash = sha(token); free.pid = m.id; free.used = env.today; put(db, 'sessions', free);
     return { token: token, me: m };
   }
@@ -609,7 +633,7 @@ var Keiko = (function () {
     var tagged = Object.keys(tags).filter(function (id) { return !ids[id] && !skip(id) && (person(db, id) || s.info.guestsOk); }).map(function (id) { ids[id] = 1; return { id: id, n: pname(db, id), guest: !person(db, id), k: 0, by: tags[id], on: !!by1[id] }; });
     var extra = Object.keys(by1).filter(function (id) { return !ids[id] && !skip(id) && by1[id].kind !== 'Sensei'; }).map(function (id) { return { id: id, n: pname(db, id), guest: !person(db, id), on: true }; });
     sent.concat(tagged, extra).forEach(function (r) { if (by1[r.id]) r.k = +by1[r.id].n || 1; });
-    return { key: s.key, date: s.date, sensei: s.teachers.map(function (t) { return sname(db, t); }).join(', '), guest: guestTaught(db, s), info: s.info, sent: sent, tagged: tagged, extra: extra, done: isDone, part: part, by: isDone ? s.row.by : '', at: isDone ? s.row.at : '', asAdmin: s.teachers.indexOf(me.id) < 0 && !(guestTaught(db, s) && me.tag === 'Sensei'), picked: s.lists.length, shared: s.teachers.length > 1,
+    return { key: s.key, date: s.date, mine: s.teachers.indexOf(me.id) >= 0 ? countOf(db, s, me.id) : '', sensei: s.teachers.map(function (t) { return sname(db, t); }).join(', '), guest: guestTaught(db, s), info: s.info, sent: sent, tagged: tagged, extra: extra, done: isDone, part: part, by: isDone ? s.row.by : '', at: isDone ? s.row.at : '', asAdmin: s.teachers.indexOf(me.id) < 0 && !(guestTaught(db, s) && me.tag === 'Sensei'), picked: s.lists.length, shared: s.teachers.length > 1,
       late: isDone ? lateNames(db, s).map(function (l) { return { id: l.id, n: pname(db, l.id), by: l.by.map(function (x) { return pname(db, x); }) }; }) : [], lateN: isDone ? listsOn(db, s.date, true).length : 0 };
   }
   function issue(db, s) {

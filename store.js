@@ -108,9 +108,10 @@ function guess(s, op, d) {
   if (op === 'submit') { const day = s.days.find((x) => x.date === d.date); if (day) day.sent = true; if (!d.late && !s.mine.log.some((l) => l.d === d.date)) s.mine.log.unshift({ d: d.date, s: d.taught ? 'You taught' : d.shown || '', t: 'phone' }); s.mine.log.sort((a, b) => (a.d < b.d ? 1 : -1)); }
   if (op === 'addGuest' && !s.guests.some((g) => g.id === d.id)) s.guests.push({ ...d, a: !!d.aikikai, y: !!d.yuk, days: [] });
   if (op === 'addGuestSensei' && !s.gsensei.some((g) => g.id === d.id)) s.gsensei.push({ ...d, a: !!d.aikikai, y: !!d.yuk, days: [] });
-  if (op === 'addExtra' && !s.mine.extras.some((x) => x.id === d.id)) { s.mine.extras.unshift({ id: d.id, d: d.date, w: d.where, dojo: d.dojo, s: d.sensei, note: d.notes }); s.mine.extras.sort((a, b) => (a.d < b.d ? 1 : -1)); const m = s.mine.months.find((x) => x.m === d.date.slice(0, 7)); if (m) m[d.where === 'Our dojo' ? 'b' : 'x']++; }
+  if (op === 'addExtra' && !s.mine.extras.some((x) => x.id === d.id)) { s.mine.extras.unshift({ id: d.id, d: d.date, w: d.where, dojo: d.dojo, s: d.sensei, note: d.notes }); s.mine.xn = (s.mine.xn || 0) + 1; s.mine.extras.sort((a, b) => (a.d < b.d ? 1 : -1)); const m = s.mine.months.find((x) => x.m === d.date.slice(0, 7)); if (m) m[d.where === 'Our dojo' ? 'b' : 'x']++; }
+  if (op === 'shareExtra') s.mine.share = d.on;
   if (op === 'seen') s.notices.forEach((n) => { n.seen = true; });
-  const c = (op === 'confirm' || op === 'lateName') && s.confirm.find((x) => x.key === d.key);
+  const c = (op === 'confirm' || op === 'lateName' || op === 'myCount') && s.confirm.find((x) => x.key === d.key);
   if (op === 'confirm' && c) {
     const on = {}; d.list.forEach((x) => { on[x.id] = x.n || 1; });
     [c.sent, c.tagged, c.extra].forEach((l) => l.forEach((r) => { if (on[r.id]) { r.on = true; r.k = on[r.id]; delete on[r.id]; } else if (d.part !== 'match') r.on = false; }));
@@ -118,6 +119,7 @@ function guess(s, op, d) {
     Object.keys(on).forEach((id) => c.extra.push({ id, n: name(id), guest: !s.members.some((m) => m.id === id), on: true, k: on[id] }));
     if (d.part === 'match' && !c.done) c.part = true; else { c.done = true; c.part = false; c.by = s.me.name; c.at = c.at || today(); }
   }
+  if (c && d.count) c.mine = d.count;
   if (op === 'lateName' && c) { const l = c.late.find((x) => x.id === d.id); if (l) { l.said = d.add ? 'add' : 'off'; if (d.add && ![...c.sent, ...c.tagged, ...c.extra].some((r) => r.id === d.id && r.on)) c.extra.push({ id: d.id, n: name(d.id), on: true, k: 1 }); } }
 }
 
