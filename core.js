@@ -17,7 +17,7 @@ var Keiko = (function () {
     guests: ['Guests', [['Name', 'name', 't'], ['Grade', 'grade', 't'], ['Home dojo or place', 'dojo', 't'], ['Aikikai Membership No.', 'aikikai', 't'], ['Yukyusha No.', 'yuk', 't'], ['Other information', 'other', 't'], ['Added by', 'by', 't'], ['ID', 'id', 't']]],
     gsensei: ['Guest sensei', [['Name', 'name', 't'], ['Grade', 'grade', 't'], ['Home dojo or place', 'dojo', 't'], ['Occasion', 'event', 't'], ['Aikikai Membership No.', 'aikikai', 't'], ['Yukyusha No.', 'yuk', 't'], ['Other information', 'other', 't'], ['Added by', 'by', 't'], ['ID', 'id', 't']]],
     promotions: ['Promotions', [['Grading day', 'date', 'd'], ['Name', 'name', 't'], ['From', 'from', 't'], ['To', 'to', 't'], ['Examiner', 'examiner', 't'], ['Recorded by', 'by', 't'], ['Status', 'status', 't'], ['Last grading before this', 'oldLast', 'd'], ['Old Keiko count', 'oldBefore', 'n'], ['Person ID', 'pid', 't'], ['ID', 'id', 't']]],
-    extra: ['Extra Keiko', [['Date', 'date', 'd'], ['Name', 'name', 't'], ['Where', 'where', 't'], ['Dojo', 'dojo', 't'], ['Sensei', 'sensei', 't'], ['Notes', 'notes', 't'], ['Person ID', 'pid', 't'], ['ID', 'id', 't']]],
+    extra: ['Extra Keiko', [['Date', 'date', 'd'], ['Name', 'name', 't'], ['Where', 'where', 't'], ['Dojo', 'dojo', 't'], ['Sensei', 'sensei', 't'], ['Notes', 'notes', 't'], ['Person ID', 'pid', 't'], ['ID', 'id', 't'], ['Mat mob', 'names', 't', 'new'], ['Mat mob IDs', 'who', 't', 'new']]],
     subs: ['Substitutes', [['Date', 'date', 'd'], ['Teaches', 'name', 't'], ['Instead of', 'forName', 't'], ['Set by', 'byName', 't'], ['Teaches ID', 'sid', 't'], ['Instead of ID', 'forId', 't']]],
     lists: ['Submitted lists', [['Date', 'date', 'd'], ['Name', 'name', 't'], ['Sensei picked', 'sensei', 't'], ['Says they taught', 'taught', 't'], ['Count as', 'count', 't'], ['Trained with', 'names', 't'], ['Keiko attended', 'n', 'n'], ['Late', 'late', 't'], ['Received', 'at', 't'], ['Person ID', 'pid', 't'], ['Sensei ID', 'sid', 't'], ['Trained with IDs', 'who', 't'], ['ID', 'id', 't']]],
     late: ['Late names', [['Date', 'date', 'd'], ['Name', 'name', 't'], ['Decision', 'decision', 't'], ['By', 'by', 't'], ['Person ID', 'pid', 't'], ['Keiko ID', 'key', 't']]],
@@ -210,13 +210,14 @@ var Keiko = (function () {
         b += r.count === 'Fudoshin' ? k - 1 : r.count === 'Bonus' ? k : 0;
         byKey[r.key].forEach(function (o) { if (o.pid !== m.id && o.kind !== 'Sensei') with_[o.name] = (with_[o.name] || 0) + 1; });
       });
+      X.forEach(function (x) { split(x.who).forEach(function (id) { var nm = pname(db, id); with_[nm] = (with_[nm] || 0) + 1; }); }); // the mat mob of extra Keiko
       var top = Object.keys(by2).sort(function (a, c2) { return by2[c2] - by2[a] || (a < c2 ? 1 : -1); })[0];
       return { y: yr, n: n, best: top ? { l: MONTHS[+top.slice(5) - 1], n: by2[top] } : null, b: b + X.filter(function (x) { return x.where === 'Our dojo'; }).length, x: X.filter(function (x) { return x.where !== 'Our dojo'; }).length, mates: rank(with_).slice(0, 5), any: R.length + X.length };
     }).filter(function (v, i) { return !i || v.any; });
     return { id: m.id, years: years, name: m.name, grade: m.grade, aikikai: m.aikikai || '', yuk: m.yuk || '', last: m.last, c: c, months: months, bonus: bonus.sort(down).slice(0, 60), b0: +m.bonus0 || 0, bn: bonus.reduce(function (a, x) { return a + x.n; }, +m.bonus0 || 0), // b0 = bonus Keiko from before the app, typed by an admin
       mates: rank(mates), taught: rank(taught), log: log.sort(down).slice(0, 120),
       xn: extras.length, share: yes(m.share),
-      extras: (forOther && !yes(m.share) ? [] : extras).map(function (x) { return { id: x.id, d: x.date, w: x.where === 'Our dojo' ? 'Our dojo' : 'Another dojo', dojo: x.dojo, s: x.sensei, note: x.notes }; }).sort(down).slice(0, 120) };
+      extras: (forOther && !yes(m.share) ? [] : extras).map(function (x) { return { id: x.id, d: x.date, w: x.where === 'Our dojo' ? 'Our dojo' : 'Another dojo', dojo: x.dojo, s: x.sensei, note: x.notes, who: split(x.who).map(function (id) { return pname(db, id); }) }; }).sort(down).slice(0, 120) };
   }
   function listsOnly(db, id) { return db.lists.filter(function (l) { return l.pid === id && l.late !== 'Yes'; }); }
 
@@ -300,7 +301,8 @@ var Keiko = (function () {
     addExtra: function (db, me, q, env) {
       if (by(db.extra, 'id', q.id)) return;
       if (!isDate(q.date) || q.date > env.today) fail('Please pick a day that is not in the future.');
-      put(db, 'extra', { id: clip(q.id, 40) || env.rnd(12), pid: me.id, name: me.name, date: q.date, where: q.where === 'Our dojo' ? 'Our dojo' : 'Another dojo', dojo: q.where === 'Our dojo' ? '' : clip(q.dojo), sensei: clip(q.sensei), notes: clip(q.notes, 300) });
+      var who = uniq((q.who || []).map(String)).filter(function (id) { var m = person(db, id); return id !== me.id && (m ? active(m) : by(db.guests, 'id', id)); }).slice(0, 80); // members, and friends from the guest list
+      put(db, 'extra', { who: who.join(','), names: who.map(function (id) { return pname(db, id); }).join(', '), id: clip(q.id, 40) || env.rnd(12), pid: me.id, name: me.name, date: q.date, where: q.where === 'Our dojo' ? 'Our dojo' : 'Another dojo', dojo: q.where === 'Our dojo' ? '' : clip(q.dojo), sensei: clip(q.sensei), notes: clip(q.notes, 300) });
     },
     shareExtra: function (db, me, q) { me.share = q.on ? 'Yes' : 'No'; me._d = true; }, // each member decides for themselves
     report: function (db, me, q, env) { staff(me); var r = report(db, String(q.month), env.today); r.to = setting(db, 'Report email'); r.sent = setting(db, 'Last report'); return r; },
