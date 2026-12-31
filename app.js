@@ -71,8 +71,8 @@ const Empty = ({ children }) => html`<p class="card s">${children}</p>`;
 const Sheet = ({ close, children }) => html`<div class="veil" onClick=${(e) => e.target === e.currentTarget && close()}><div class="pop" role="dialog" aria-modal="true">${children}</div></div>`;
 
 // the number of the app that is really running on this phone: raise it with every update
-const APP_VERSION = 9;
-// ---------- updates: the phone checks once a week (sw.js), or now when asked
+const APP_VERSION = 10;
+// ---------- updates: the phone gets the newest files at every opening (sw.js), or now when asked
 const born = Date.now();
 const askWorker = () => new Promise((ok) => {
   const w = 'serviceWorker' in navigator && navigator.serviceWorker.controller; if (!w) return ok(null);
@@ -291,7 +291,7 @@ function RecordsTab() {
     ${!store.online && html`<p class="s mid">You are offline. This is the last copy, from ${store.at ? new Date(store.at).toLocaleString('en-GB', { timeZone: 'Asia/Manila', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) : 'before'}.</p>`}
     <${Record} r=${st().mine} show=${show} own/>
     ${n === 0 && st().notices.length > 0 && html`<button type="button" class="lnk" onClick=${() => go('notices')}>See older changes</button>`}
-    <section class="card sec"><div><h2>App updates</h2><p class="s">The app looks for a new version once a week. Your Keiko are still sent and read every time. This phone has version ${APP_VERSION}.</p></div><${Btn} two on=${updateNow}>Update now<//></section><//>
+    <section class="card sec"><div><h2>App updates</h2><p class="s">The app gets the newest version each time you open it with internet. This phone has version ${APP_VERSION}.</p></div><${Btn} two on=${updateNow}>Update now<//></section><//>
     ${sheet === 'show' && html`<${Sheet} close=${() => setSheet('')}><div><h3>Choose what to show</h3><p class="s">This only changes your own screen.</p></div><div>${SHOW.map(([x, l]) => html`<label class="check"><span>${l}</span><input type="checkbox" checked=${!!show[x]} onChange=${() => flip(x)}/></label>`)}</div><${Btn} on=${() => setSheet('')}>Done<//><//>`}
     ${sheet === 'out' && html`<${Sheet} close=${() => setSheet('')}><h3>Log out of this phone?</h3>${out.length > 0 && html`<div class="amb"><p class="b">${out.length === 1 ? '1 thing is' : out.length + ' things are'} not sent yet</p><p>${listing(out.slice(0, 4).map((o) => o.label || 'A change'))} ${out.length === 1 ? 'is' : 'are'} saved only on this phone. Connect to the internet first, or ${out.length === 1 ? 'it' : 'they'} will be lost.</p></div>`}<p>You need internet and your PIN to log in again.</p><${Btn} on=${() => setSheet('')}>Stay logged in<//><button type="button" class=${'btn2'} style=${out.length ? 'color:var(--red);border-color:#8A5148' : ''} onClick=${leave}>${out.length ? 'Log out and lose this' : 'Log out'}</button><//>`}`;
 }
