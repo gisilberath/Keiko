@@ -300,7 +300,7 @@ var Keiko = (function () {
     addGuestSensei: function (db, me, q) { guest(db, me, 'gsensei', q); },
     addExtra: function (db, me, q, env) {
       if (by(db.extra, 'id', q.id)) return;
-      if (!isDate(q.date) || q.date > env.today) fail('Please pick a day that is not in the future.');
+      if (!isDate(q.date) || q.date > add(env.today, 1)) fail('Please pick a day that is not in the future.'); // a member abroad can be a day ahead of the Philippines
       var who = uniq((q.who || []).map(String)).filter(function (id) { var m = person(db, id); return id !== me.id && (m ? active(m) : by(db.guests, 'id', id)); }).slice(0, 80); // members, and friends from the guest list
       put(db, 'extra', { who: who.join(','), names: who.map(function (id) { return pname(db, id); }).join(', '), id: clip(q.id, 40) || env.rnd(12), pid: me.id, name: me.name, date: q.date, where: q.where === 'Our dojo' ? 'Our dojo' : 'Another dojo', dojo: q.where === 'Our dojo' ? '' : clip(q.dojo), sensei: clip(q.sensei), notes: clip(q.notes, 300) });
     },
@@ -582,7 +582,7 @@ var Keiko = (function () {
 
   // ---------- what one person may see
   function view(db, me, env) {
-    var today = env.today, isStaff = me.tag === 'Sensei' || yes(me.admin), admin = yes(me.admin), login1 = by(db.logins, 'pid', me.id), out = { today: today, cancels: true };
+    var today = env.today, isStaff = me.tag === 'Sensei' || yes(me.admin), admin = yes(me.admin), login1 = by(db.logins, 'pid', me.id), out = { today: today, cancels: true, abroad: true };
     out.me = { id: me.id, name: me.name, grade: me.grade, tag: me.tag, admin: admin, fresh: !!login1 && login1.fresh === 'Yes', shown: me.tag === 'Sensei' ? sname(db, me.id) : me.name };
     if (out.me.fresh) return out;
     var live = db.members.filter(active).sort(function (a, b) { return a.name < b.name ? -1 : 1; });
