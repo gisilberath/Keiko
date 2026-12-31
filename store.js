@@ -145,9 +145,9 @@ export const login = (name, pin) => inLine(async () => {
     }
     store.online = true;
     if (!ans.ok) { if (fits && (ans.code === 'bad' || ans.code === 'inactive')) setLock(id, { ...lock, hash: '' }); return ans; }
-    store.name = ans.state.me.name; take(ans); save();
+    store.name = ans.state.me.name; take(ans);
     const old = locks()[ans.state.me.id]?.token; if (old && old !== ans.token) call({ token: old, logout: true }).catch(() => {});
-    await remember(pin); return { ok: true };
+    await remember(pin).catch(() => {}); save(); return { ok: true }; // shown only once this phone can also let them back in
   } finally { store.busy = false; tell(); }
 }).then((r) => { if (r.ok) sync(); return r; });
 export const demoLogin = async (pid) => { store.token = 'demo-' + pid; store.state = null; const r = await inLine(() => send()); return r; };
