@@ -72,7 +72,7 @@ const Empty = ({ children }) => html`<p class="card s">${children}</p>`;
 const Sheet = ({ close, children }) => html`<div class="veil" onClick=${(e) => e.target === e.currentTarget && close()}><div class="pop" role="dialog" aria-modal="true">${children}</div></div>`;
 
 // the number of the app that is really running on this phone: raise it with every update
-const APP_VERSION = 19;
+const APP_VERSION = 20;
 // ---------- updates: the phone gets the newest files at every opening (sw.js), or now when asked
 const born = Date.now();
 const askWorker = () => new Promise((ok) => {
@@ -159,7 +159,10 @@ function GuestSensei({ use, close, start }) {
 // ---------- log a Keiko
 // The line that leads to training elsewhere: clear and mild up to 1st Kyu, more playful from 1st Dan. One is picked each
 // time the app is opened, so it does not change while the screen is up.
-const HOP = { kyu: ['Went dojo hopping?', 'Trained at another dojo?', 'Visited another dojo?'], dan: ['Cheating on us with another dojo?', 'Caught on another mat?', 'Seeing other dojos?', 'Went dojo hopping?'] };
+const HOP = {
+  kyu: ["Went dojo hopping?", "Trained at another dojo?", "Visited another dojo?", "Trained away from home?", "Borrowed another dojo's mat?", "Took your gi on a trip?", "Practiced with another dojo?", "Made friends at another dojo?", "Joined a class somewhere else?", "Tried a different mat?", "Rolled on someone else's tatami?", "Learned something at another dojo?", "Been a guest at another dojo?", "Packed your gi for another dojo?", "Bowed in somewhere else?", "Dumayo sa ibang dojo?", "Naligaw ng dojo?", "Gumala ang gi mo?", "Nakiensayo sa kapitbahay?"],
+  dan: ["Cheating on us with another dojo?", "Caught on another mat?", "Seeing other dojos?", "Went dojo hopping?", "Whose mat was it this time?", "We smell another dojo on your gi.", "Your hakama was seen elsewhere.", "Falling for another dojo?", "Two-timing our tatami?", "Sensei knows. Where were you?", "Took your ukemi elsewhere?", "So, who threw you this time?", "Is it serious with that other dojo?", "Did their tatami feel softer?", "Irimi here, tenkan to another dojo?", "Nangaliwa ng dojo?", "May iba ka na bang dojo?", "Pinagpalit mo na ba kami?", "Akala mo hindi malalaman ni Sensei?", "Akala namin tayo lang.", "Kami ba o sila?", "Hindi ka raw umuwi. Saang dojo ka galing?"],
+};
 const luck = Math.random();
 const hopLine = () => { const l = /Dan/i.test(me().grade) ? HOP.dan : HOP.kyu; return l[Math.floor(luck * l.length)] + ' Add it here'; };
 // The Keiko days of the last week. Today is always there: with no Keiko at Fudoshin, it is for training somewhere else.
