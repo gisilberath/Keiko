@@ -33,9 +33,9 @@ async function demoCall(req) {
   set('demo', { day: manila(), db }); return JSON.parse(JSON.stringify(ans));
 }
 export const demoReset = async () => { set('demo', null); core = null; };
-async function call(req) {
+async function call(req, wait = 40000) {
   if (DEMO) { if (store.pretendOffline) throw new Error('offline'); return demoCall(req); }
-  const stop = new AbortController(), t = setTimeout(() => stop.abort(), 40000);
+  const stop = new AbortController(), t = setTimeout(() => stop.abort(), wait);
   try {
     const r = await fetch(API, { method: 'POST', body: JSON.stringify(req), redirect: 'follow', credentials: 'omit', signal: stop.signal });
     const j = await r.json(); if (!j || typeof j.ok !== 'boolean') throw new Error('bad answer'); return j;
@@ -47,6 +47,34 @@ const why = (e) => e?.name === 'AbortError' ? 'The Google Sheet took too long to
   : e?.name === 'SyntaxError' || e?.message === 'bad answer' ? 'The Google Sheet did not answer properly. Please try again in a moment.'
   : !navigator.onLine || e?.message === 'offline' ? 'No internet right now. Please try again when you are online.'
   : 'Could not reach the Google Sheet. Check your internet and try again.';
+
+// ---------- logging back in on this phone without internet
+// Log out locks the member's copy instead of deleting it. Each member has their own lock, opened by their own name and PIN.
+// The PIN is never stored, only a slow one-way hash of it.
+const locks = () => get('locks', {});
+const setLock = (id, v) => { const all = { ...locks() }; if (v) all[id] = v; else delete all[id]; set('locks', all); };
+const nameKey = (n) => String(n || '').trim().replace(/\s+/g, ' ').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+async function hashPin(pin, salt) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(salt), iterations: 200000 }, k, 256);
+  return Array.from(new Uint8Array(bits), (x) => x.toString(16).padStart(2, '0')).join('');
+}
+async function remember(pin) { // after the dojo has accepted this PIN
+  const me = store.state?.me; if (DEMO || !me || !crypto.subtle) return;
+  const salt = newId(); setLock(me.id, { name: nameKey(me.name), salt, hash: await hashPin(pin, salt), fails: 0, until: 0 });
+}
+export const canReturn = () => !!locks()[store.state?.me?.id]?.hash;
+const lockedWaiting = () => Object.entries(locks()).filter(([id, l]) => l.token && store.out.some((o) => o.pid === id));
+async function sendLocked() { // unsent Keiko of members who logged out still go to the dojo
+  for (const [id, l] of lockedWaiting()) {
+    if (id === store.state?.me?.id && store.token) continue;
+    const ans = await call({ token: l.token, ops: store.out.filter((o) => o.pid === id).slice(0, 40).map(({ id, op, data }) => ({ id, op, data })) });
+    if (!ans.ok) { if (ans.code === 'login') setLock(id, null); continue; }
+    const done = new Set((ans.results || []).map((r) => r.id));
+    (ans.results || []).forEach((r) => { const o = store.out.find((x) => x.id === r.id); if (!r.ok && r.code !== 'twice' && o) store.problems.push({ id: o.id, pid: id, title: o.label || 'Something could not be saved', text: r.error }); });
+    store.out = store.out.filter((o) => !done.has(o.id)); setLock(id, { ...l, state: ans.state }); save();
+  }
+}
 
 // ---------- one request at a time
 let line = Promise.resolve();
@@ -67,7 +95,7 @@ async function send(extra) {
     const ans = await call({ token: store.token, ops: extra ? [...ops, extra] : ops });
     store.online = true;
     if (!ans.ok) {
-      if (ans.code === 'login') { store.token = null; store.asked = true; save(); }
+      if (ans.code === 'login') { if (store.state) setLock(store.state.me.id, null); store.token = null; store.asked = true; save(); }
       return { ok: false, error: ans.error || 'Something went wrong. Please try again.' };
     }
     const done = new Set();
@@ -81,7 +109,11 @@ async function send(extra) {
     return last || { ok: true };
   } catch (e) { store.online = false; return { ok: false, offline: true, error: why(e) }; } finally { store.busy = false; tell(); }
 }
-export const sync = () => inLine(async () => { const r = await send(); if (r.ok && mineOut().length) return send(); return r; });
+export const sync = () => inLine(async () => {
+  await sendLocked().catch(() => {});
+  if (!store.token) return { ok: true };
+  const r = await send(); if (r.ok && mineOut().length) return send(); return r;
+});
 
 // Things that may wait for internet: kept on the phone and sent later, in order.
 export function queue(op, data, label) {
@@ -89,23 +121,42 @@ export function queue(op, data, label) {
   store.out = [...store.out, o]; guess(store.state, op, data); save(); sync(); return o.id;
 }
 // Things that need the dojo's answer right away.
-export const act = (op, data) => inLine(() => send({ id: newId(), op, data }));
+export const act = (op, data) => inLine(async () => { const r = await send({ id: newId(), op, data }); if (op === 'setPin' && r.ok) await remember(data.pin); return r; });
 export const waiting = () => mineOut();
 export const dropProblem = (id) => { store.problems = store.problems.filter((p) => p.id !== id); save(); };
 
 export const login = (name, pin) => inLine(async () => {
   store.busy = true; tell();
   try {
-    const ans = await call({ login: { name, pin } }); store.online = true;
-    if (!ans.ok) return ans;
-    store.name = ans.state.me.name; take(ans); save(); return { ok: true };
-  } catch (e) { store.online = false; return { ok: false, code: 'offline', error: why(e) }; } finally { store.busy = false; tell(); }
-}).then((r) => { if (r.ok && mineOut().length) sync(); return r; });
+    const [id, lock] = Object.entries(locks()).find(([, l]) => l.name === nameKey(name)) || [];
+    const fits = !!lock?.hash && !!lock.token && lock.until <= Date.now() && !!crypto.subtle && (await hashPin(pin, lock.salt)) === lock.hash;
+    let ans;
+    try { ans = await call({ login: { name, pin } }, fits ? 6000 : 40000); } catch (e) { // the dojo cannot be asked
+      store.online = false;
+      if (!lock?.token) return { ok: false, code: 'offline', error: why(e) + ' This name has not logged out of this phone before, so it needs internet.' };
+      if (lock.until > Date.now()) return { ok: false, code: 'wait:' + Math.ceil((lock.until - Date.now()) / 60000) };
+      if (!fits) {
+        const fails = lock.fails + 1, stop = fails >= 5;
+        setLock(id, { ...lock, fails: stop ? 0 : fails, until: stop ? Date.now() + 15 * 60000 : 0 });
+        return { ok: false, code: stop ? 'wait:15' : 'bad', error: 'The name or PIN is not right.' };
+      }
+      store.token = lock.token; store.state = lock.state; store.skew = lock.skew; store.at = lock.at; store.name = lock.state.me.name; store.asked = false;
+      setLock(id, { name: lock.name, salt: lock.salt, hash: lock.hash, fails: 0, until: 0 }); save(); return { ok: true };
+    }
+    store.online = true;
+    if (!ans.ok) { if (fits && (ans.code === 'bad' || ans.code === 'inactive')) setLock(id, { ...lock, hash: '' }); return ans; }
+    store.name = ans.state.me.name; take(ans); save();
+    const old = locks()[ans.state.me.id]?.token; if (old && old !== ans.token) call({ token: old, logout: true }).catch(() => {});
+    await remember(pin); return { ok: true };
+  } finally { store.busy = false; tell(); }
+}).then((r) => { if (r.ok) sync(); return r; });
 export const demoLogin = async (pid) => { store.token = 'demo-' + pid; store.state = null; const r = await inLine(() => send()); return r; };
-export async function logout() {
-  const me = store.state?.me?.id, t = store.token;
-  store.out = store.out.filter((o) => o.pid !== me); store.problems = store.problems.filter((p) => p.pid !== me); store.token = null; store.state = null; store.asked = false; save();
-  if (t && !DEMO) call({ token: t, logout: true }).catch(() => {});
+export async function logout(forget) {
+  const me = store.state?.me?.id, t = store.token, lock = locks()[me], keep = !forget && !DEMO && !!t && !!lock?.hash;
+  if (keep) setLock(me, { ...lock, token: t, state: store.state, skew: store.skew, at: store.at });
+  else { setLock(me, null); store.out = store.out.filter((o) => o.pid !== me); store.problems = store.problems.filter((p) => p.pid !== me); }
+  store.token = null; store.state = null; store.asked = false; save();
+  if (keep) sync(); else if (t && !DEMO) call({ token: t, logout: true }).catch(() => {});
 }
 
 // ---------- show a change at once, before the dojo answers
@@ -132,10 +183,10 @@ function guess(s, op, d) {
 
 // ---------- when to look for news
 let lastTry = 0;
-const poke = (min) => { if (!store.token || document.hidden || Date.now() - lastTry < min) return; lastTry = Date.now(); sync(); };
+const poke = (min) => { if ((!store.token && !lockedWaiting().length) || document.hidden || Date.now() - lastTry < min) return; lastTry = Date.now(); sync(); };
 export function watch() {
   poke(0);
   addEventListener('online', () => poke(0));
-  document.addEventListener('visibilitychange', () => poke(mineOut().length || !store.online ? 0 : 45000));
-  setInterval(() => { if (mineOut().length || !store.online) poke(25000); else poke(5 * 60000); }, 10000);
+  document.addEventListener('visibilitychange', () => poke(mineOut().length || lockedWaiting().length || !store.online ? 0 : 45000));
+  setInterval(() => { if (mineOut().length || lockedWaiting().length || !store.online) poke(25000); else poke(5 * 60000); }, 10000);
 }

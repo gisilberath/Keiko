@@ -71,7 +71,7 @@ const Empty = ({ children }) => html`<p class="card s">${children}</p>`;
 const Sheet = ({ close, children }) => html`<div class="veil" onClick=${(e) => e.target === e.currentTarget && close()}><div class="pop" role="dialog" aria-modal="true">${children}</div></div>`;
 
 // the number of the app that is really running on this phone: raise it with every update
-const APP_VERSION = 11;
+const APP_VERSION = 12;
 // ---------- updates: the phone gets the newest files at every opening (sw.js), or now when asked
 const born = Date.now();
 const askWorker = () => new Promise((ok) => {
@@ -106,7 +106,7 @@ function Login() {
     ${D.DEMO && html`<${Demo}/>`}${store.asked && html`<p class="amb">Please log in again. Your saved Keiko are still on this phone.</p>`}
     <div class="f"><label for="nm">Your name</label><input id="nm" class="in" style="height:52px;font-size:18px" value=${name} autocomplete="username" autocapitalize="words" spellcheck="false" placeholder="Full name" onInput=${(e) => setName(e.target.value)}/></div>
     <${Pins} pin=${pin} set=${setPin}/>
-    ${mins > 0 ? html`<${Btn} off>Wait ${plural(mins, 'minute')}<//><p class="amb" role="alert">The PIN was wrong 5 times. You can try again in ${plural(mins, 'minute')}.</p>` : html`<${Btn} on=${enter} off=${!ready}>Log in<//>${err ? html`<p class="amb" role="alert">${err}</p>` : html`<p class="s mid">The first login on this phone needs internet. After that, you can log Keiko offline.</p>`}`}
+    ${mins > 0 ? html`<${Btn} off>Wait ${plural(mins, 'minute')}<//><p class="amb" role="alert">The PIN was wrong 5 times. You can try again in ${plural(mins, 'minute')}.</p>` : html`<${Btn} on=${enter} off=${!ready}>Log in<//>${err ? html`<p class="amb" role="alert">${err}</p>` : html`<p class="s mid">The first login on this phone needs internet. After that, you can log in and log Keiko without it.</p>`}`}
     <p class="s mid">Forgot your PIN? Ask your dojo admin.</p>
     <p class="s mid">Version ${APP_VERSION}</p>
     ${!D.DEMO && html`<p class="mid"><button type="button" class="lnk" onClick=${updateNow}>Update the app</button></p>`}
@@ -285,7 +285,7 @@ function Record({ r, show, own }) {
 }
 function RecordsTab() {
   const k = 'show:' + me().id, [show, setShow] = useState(() => ({ summary: true, ...D.pref.get(k, { year: true, count: true, month: true }) })), [sheet, setSheet] = useState(''), n = st().notices.filter((x) => !x.seen).length, out = D.waiting();
-  const flip = (x) => { const s = { ...show, [x]: !show[x] }; setShow(s); D.pref.set(k, s); }, leave = async () => { Object.keys(drafts).forEach((x) => delete drafts[x]); await D.logout(); nav.stack = []; nav.tab = 'log'; paint(); };
+  const flip = (x) => { const s = { ...show, [x]: !show[x] }; setShow(s); D.pref.set(k, s); }, leave = async (forget) => { Object.keys(drafts).forEach((x) => delete drafts[x]); await D.logout(forget); nav.stack = []; nav.tab = 'log'; paint(); };
   return html`<${Screen} head=${html`<${Head} t="My records" s=${me().name + ', ' + me().grade}><${HB} on=${() => setSheet('out')}>Log out<//><${HB} on=${() => setSheet('show')}>Choose<//><//>`}>
     ${n > 0 && html`<button type="button" class="line sp" style="text-align:left" onClick=${() => go('notices')}><span class="b">${n === 1 ? '1 change' : n + ' changes'} to your Keiko</span><span class="b" style="color:var(--acc)">See</span></button>`}
     ${!store.online && html`<p class="s mid">You are offline. This is the last copy, from ${store.at ? new Date(store.at).toLocaleString('en-GB', { timeZone: 'Asia/Manila', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) : 'before'}.</p>`}
@@ -293,7 +293,9 @@ function RecordsTab() {
     ${n === 0 && st().notices.length > 0 && html`<button type="button" class="lnk" onClick=${() => go('notices')}>See older changes</button>`}
     <section class="card sec"><div><h2>App updates</h2><p class="s">The app gets the newest version each time you open it with internet. This phone has version ${APP_VERSION}.</p></div><${Btn} two on=${updateNow}>Update now<//></section><//>
     ${sheet === 'show' && html`<${Sheet} close=${() => setSheet('')}><div><h3>Choose what to show</h3><p class="s">This only changes your own screen.</p></div><div>${SHOW.map(([x, l]) => html`<label class="check"><span>${l}</span><input type="checkbox" checked=${!!show[x]} onChange=${() => flip(x)}/></label>`)}</div><${Btn} on=${() => setSheet('')}>Done<//><//>`}
-    ${sheet === 'out' && html`<${Sheet} close=${() => setSheet('')}><h3>Log out of this phone?</h3>${out.length > 0 && html`<div class="amb"><p class="b">${out.length === 1 ? '1 thing is' : out.length + ' things are'} not sent yet</p><p>${listing(out.slice(0, 4).map((o) => o.label || 'A change'))} ${out.length === 1 ? 'is' : 'are'} saved only on this phone. Connect to the internet first, or ${out.length === 1 ? 'it' : 'they'} will be lost.</p></div>`}<p>Logging in again needs internet and your PIN. If your signal is weak, stay logged in: the app works without it.</p><${Btn} on=${() => setSheet('')}>Stay logged in<//><button type="button" class=${'btn2'} style=${out.length ? 'color:var(--red);border-color:#8A5148' : ''} onClick=${leave}>${out.length ? 'Log out and lose this' : 'Log out'}</button><//>`}`;
+    ${sheet === 'out' && html`<${Sheet} close=${() => setSheet('')}><h3>Log out of this phone?</h3>${D.canReturn()
+      ? html`${out.length > 0 && html`<p class="amb">${listing(out.slice(0, 4).map((o) => o.label || 'A change'))} ${out.length === 1 ? 'is' : 'are'} not sent yet. It stays on this phone and is sent when there is internet.</p>`}<p>You can log in again on this phone with your name and PIN, even without internet.</p><${Btn} on=${() => setSheet('')}>Stay logged in<//><button type="button" class="btn2" onClick=${() => leave(false)}>Log out</button><p class="mid"><button type="button" class="lnk" style=${out.length ? 'color:var(--red)' : ''} onClick=${() => leave(true)}>${out.length ? 'Remove me from this phone and lose what is not sent' : 'Not your phone? Remove me from it'}</button></p>`
+      : html`${out.length > 0 && html`<div class="amb"><p class="b">${out.length === 1 ? '1 thing is' : out.length + ' things are'} not sent yet</p><p>${listing(out.slice(0, 4).map((o) => o.label || 'A change'))} ${out.length === 1 ? 'is' : 'are'} saved only on this phone. Connect to the internet first, or ${out.length === 1 ? 'it' : 'they'} will be lost.</p></div>`}<p>This time, logging in again needs internet and your PIN. After you have logged in once more, this phone can let you back in without internet.</p><${Btn} on=${() => setSheet('')}>Stay logged in<//><button type="button" class="btn2" style=${out.length ? 'color:var(--red);border-color:#8A5148' : ''} onClick=${() => leave(true)}>${out.length ? 'Log out and lose this' : 'Log out'}</button>`}<//>`}`;
 }
 function Notices() {
   const [L] = useState(() => st().notices.map((n) => ({ ...n })));
