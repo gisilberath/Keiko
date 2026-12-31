@@ -72,7 +72,7 @@ const Empty = ({ children }) => html`<p class="card s">${children}</p>`;
 const Sheet = ({ close, children }) => html`<div class="veil" onClick=${(e) => e.target === e.currentTarget && close()}><div class="pop" role="dialog" aria-modal="true">${children}</div></div>`;
 
 // the number of the app that is really running on this phone: raise it with every update
-const APP_VERSION = 16;
+const APP_VERSION = 17;
 // ---------- updates: the phone gets the newest files at every opening (sw.js), or now when asked
 const born = Date.now();
 const askWorker = () => new Promise((ok) => {
@@ -157,12 +157,13 @@ function GuestSensei({ use, close, start }) {
 }
 
 // ---------- log a Keiko
-const logDays = () => { const t = today(); return st().days.filter((d) => d.date <= t && diff(t, d.date) <= 7).sort((a, b) => (a.date < b.date ? 1 : -1)); };
+// The Keiko days of the last week. Today is always there: with no Keiko at Fudoshin, it is for training somewhere else.
+const logDays = () => { const t = today(), l = st().days.filter((d) => d.date <= t && diff(t, d.date) <= 7).sort((a, b) => (a.date < b.date ? 1 : -1)); return l.some((d) => d.date === t) ? l : [{ date: t, off: true }, ...l]; };
 function LogTab() {
-  const days = logDays(), t = today(), open = days.filter((d) => !d.sent && !d.done && !d.no), dr = drafts.log || (drafts.log = {}), [, re] = useState(0), set = (o) => { Object.assign(dr, o); re((x) => x + 1); };
-  const cur = days.find((d) => d.date === dr.day) || days[0], f = cur && (dr[cur.date] = dr[cur.date] || {}), put = (o) => { Object.assign(f, o); set({}); }, view = dr.view;
+  const days = logDays(), t = today(), open = days.filter((d) => !d.sent && !d.done && !d.no && !d.off), dr = drafts.log || (drafts.log = {}), [, re] = useState(0), set = (o) => { Object.assign(dr, o); re((x) => x + 1); };
+  const cur = days.find((d) => d.date === dr.day) || days.find((d) => !d.off) || days[0], f = cur && (dr[cur.date] = dr[cur.date] || {}), put = (o) => { Object.assign(f, o); set({}); }, view = dr.view;
   if (cur && view && view !== 'saved' && view !== 'extra') dr.day = cur.date; // stay on this day while a form is open
-  if (view === 'extra') return html`<${Extra} at=${dr.at} close=${() => set({ view: '', at: '' })} saved=${() => { set({ view: '', at: '' }); tab('records'); }}/>`;
+  if (view === 'extra') return html`<${Extra} at=${dr.at} away=${dr.away} close=${() => set({ view: '', at: '', away: false })} saved=${() => { set({ view: '', at: '', away: false }); tab('records'); }}/>`;
   if (!cur) return html`<${Screen} head=${html`<${LogHead}/>`}><${Waiting}/><${Empty}>There was no Keiko in the last 7 days.<//>
     <${Btn} two on=${() => set({ view: 'extra' })}>Add an extra Keiko<//><//>`;
   if (view === 'saved') return html`<${Saved} date=${dr.saved} other=${() => set({ view: '', day: '' })} extra=${() => set({ view: 'extra' })}/>`;
@@ -189,10 +190,10 @@ function LogTab() {
   const flip = (id) => put({ who: who.includes(id) ? who.filter((x) => x !== id) : [...who, id] });
   const save = () => { queue('submit', { id: newId(), date: cur.date, sensei: pick, taught: self, count: f.count || 'Bonus', who: who.filter((x) => x !== pick), n: kc, made: today(), shown: cur.locked ? cur.teacher || 'Various Sensei' : tname(pick) }, 'Your list for ' + short(cur.date)); f.sum = { self, sensei: cur.locked ? cur.name + ', ' + (cur.teacher || 'Various Sensei') + ', ' + kc + ' Keiko' : self ? 'Taught by you' : tname(pick), who: who.filter((x) => x !== pick).map(pname), boss: cur.locked || gsOf(pick) ? '' : tname(pick) }; set({ view: 'saved', saved: cur.date }); };
   const chosen = (d) => { set({ day: d.date }); if (d.done && !d.sent && !d.taught) set({ view: 'late' }); };
-  const D4 = html`<section class="sec"><div class="sp"><h2>When did you train?</h2><span class="s">Up to 1 week ago</span></div><div class=${days.length > 4 ? 'scroll' : 'g4'}>${days.map((d) => html`<${Chip} key=${d.date} cls="day" on=${d.date === cur.date} pick=${() => chosen(d)} label=${long(d.date) + (d.no ? ', no practice' : d.sent ? ', already sent' : '')}><small>${d.no ? 'No practice' : d.sent ? '✓ Sent' : d.date === t ? 'Today' : DAY[wd(d.date)]}</small><b>${dm(d.date)}</b><//>`)}</div></section>`;
+  const D4 = html`<section class="sec"><div class="sp"><h2>When did you train?</h2><span class="s">Up to 1 week ago</span></div><div class=${days.length > 4 ? 'scroll' : 'g4'}>${days.map((d) => html`<${Chip} key=${d.date} cls="day" on=${d.date === cur.date} pick=${() => chosen(d)} label=${long(d.date) + (d.off ? ', no Keiko at Fudoshin' : d.no ? ', no practice' : d.sent ? ', already sent' : '')}><small>${d.no ? 'No practice' : d.sent ? '✓ Sent' : d.date === t ? 'Today' : DAY[wd(d.date)]}</small><b>${dm(d.date)}</b><//>`)}</div></section>`;
   // Fudoshin cancelled this day: nothing to send to a sensei, but the member may have trained elsewhere
-  if (cur.no) return html`<${Screen} head=${html`<${LogHead}/>`}><${Waiting}/>${D4}
-    <section class="card sec"><div><h2>${long(cur.date)}</h2><p style="margin-top:4px">No practice at Fudoshin ${cur.date === t ? 'today' : 'that day'}.</p></div><${Btn} on=${() => set({ view: 'extra', at: cur.date })}>Trained somewhere else? Add it here<//></section><//>`;
+  if (cur.no || cur.off) return html`<${Screen} head=${html`<${LogHead}/>`}><${Waiting}/>${D4}
+    <section class="card sec"><div><h2>${long(cur.date)}</h2><p style="margin-top:4px">No ${cur.off ? 'Keiko' : 'practice'} at Fudoshin ${cur.date === t ? 'today' : 'that day'}.</p></div><${Btn} on=${() => set({ view: 'extra', at: cur.date, away: true })}>Trained somewhere else? Add it here<//></section><//>`;
   if (cur.sent || cur.done) return html`<${Screen} head=${html`<${LogHead}/>`} foot=${html`${cur.done && !cur.sent && !cur.taught && html`<${Btn} on=${() => set({ view: 'late' })}>Check the list<//>`}<${Btn} two on=${() => set({ view: 'extra' })}>Add an extra Keiko<//>`}><${Waiting}/>${D4}
     <section class="card"><h2>${long(cur.date)}</h2><p style="margin-top:4px">${cur.done ? (cur.taught ? 'You taught this Keiko. The list is confirmed.' : cur.by + ', confirmed') : 'You sent your list. ' + (cur.locked ? 'A sensei' : 'The sensei') + ' still has to confirm it.'}</p></section>${!open.length && html`<${Empty}>You have sent every Keiko of the last 7 days.<//>`}<//>`;
   return html`<${Screen} head=${html`<${LogHead}/>`} foot=${html`<p class="s mid">${self ? 'You can still add or remove names before you confirm.' : 'You can submit only once, so check it first.'}</p><${Btn} off=${!ready} on=${save}>${self ? 'Save Keiko' : ready ? 'Submit my list' : 'Pick the sensei first'}<//>`}>
@@ -231,14 +232,14 @@ function ShareExtra() {
   const on = !!st().mine.share, [, re] = useState(0);
   return html`<div><label class="check" style="border:0"><span>Let senseis see the details</span><input type="checkbox" checked=${on} onChange=${() => { queue('shareExtra', { on: !on }, 'Sharing extra Keiko details'); re((x) => x + 1); }}/></label><p class="s">Senseis and admins can see how many extra Keiko you have. ${on ? 'They can also see the date, dojo, sensei, notes and mat mob of all of them.' : 'The date, dojo, sensei, notes and mat mob stay hidden from them in the app.'} The dojo admin can open the Google Sheet where all of this is kept.</p></div>`;
 }
-function Extra({ close, saved, at }) {
+function Extra({ close, saved, at, away }) { // away: opened from a day with no Keiko at Fudoshin
   const t = today(), D3 = [0, 1, 2].map((i) => addDays(t, -i)), [v, set] = useState({ date: at || t, where: 'Another dojo', dojo: '', sensei: '', notes: '', other: !!at && !D3.includes(at), who: [], q: '', adding: false }), p = (k) => (x) => set({ ...v, [k]: x });
   const mid = me().id, mob = st().members.filter((m) => m.id !== mid && low(m.n).includes(low(v.q))), flip = (id) => set({ ...v, who: v.who.includes(id) ? v.who.filter((x) => x !== id) : [...v.who, id] });
   const save = () => { queue('addExtra', { id: newId(), date: v.date, where: v.where, dojo: v.dojo, sensei: v.sensei, notes: v.notes, who: v.who }, 'Extra Keiko on ' + short(v.date)); toast('Extra Keiko saved'); saved(); };
   if (v.adding) return html`<${GuestForm} friend close=${() => set({ ...v, adding: false })} use=${(id) => set({ ...v, adding: false, who: [...new Set([...v.who, id])] })}/>`;
   return html`<${Head} t="Extra Keiko" s="For your own record"/><main>
     <section class="sec"><h2>When did you train?</h2><div class="g4">${D3.map((d, i) => html`<${Chip} cls="day" on=${!v.other && v.date === d} pick=${() => set({ ...v, date: d, other: false })}><small>${i ? DAY[wd(d)] : 'Today'}</small><b>${dm(d)}</b><//>`)}<${Chip} cls="day" on=${v.other} pick=${() => set({ ...v, other: true })}><small>Other</small><b>Pick</b><//></div>${v.other && html`<${Field} l="Date" type="date" max=${t} v=${v.date} set=${p('date')}/>`}</section>
-    <section class="sec"><h2>Where?</h2><div class="g2">${['Our dojo', 'Another dojo'].map((w) => html`<${Chip} cls="c" on=${v.where === w} pick=${() => set({ ...v, where: w })}>${w}<//>`)}</div></section>
+    ${!away && html`<section class="sec"><h2>Where?</h2><div class="g2">${['Our dojo', 'Another dojo'].map((w) => html`<${Chip} cls="c" on=${v.where === w} pick=${() => set({ ...v, where: w })}>${w}<//>`)}</div></section>`}
     ${v.where === 'Another dojo' && html`<${Field} l="Which dojo?" v=${v.dojo} set=${p('dojo')} ph="Dojo, city"/>`}
     <${Field} l="Who’s your sensei?" v=${v.sensei} set=${p('sensei')} ph="Name, if you want to keep it"/><${Field} l="Notes" v=${v.notes} set=${p('notes')} ph="Example: weapons seminar"/>
     <section class="sec"><div class="sp"><h2>Your mat mob${v.who.length ? ' (' + v.who.length + ')' : ''}</h2><span class="s">Optional</span></div>
