@@ -72,7 +72,7 @@ const Empty = ({ children }) => html`<p class="card s">${children}</p>`;
 const Sheet = ({ close, children }) => html`<div class="veil" onClick=${(e) => e.target === e.currentTarget && close()}><div class="pop" role="dialog" aria-modal="true">${children}</div></div>`;
 
 // the number of the app that is really running on this phone: raise it with every update
-const APP_VERSION = 17;
+const APP_VERSION = 19;
 // ---------- updates: the phone gets the newest files at every opening (sw.js), or now when asked
 const born = Date.now();
 const askWorker = () => new Promise((ok) => {
@@ -157,6 +157,11 @@ function GuestSensei({ use, close, start }) {
 }
 
 // ---------- log a Keiko
+// The line that leads to training elsewhere: clear and mild up to 1st Kyu, more playful from 1st Dan. One is picked each
+// time the app is opened, so it does not change while the screen is up.
+const HOP = { kyu: ['Went dojo hopping?', 'Trained at another dojo?', 'Visited another dojo?'], dan: ['Cheating on us with another dojo?', 'Caught on another mat?', 'Seeing other dojos?', 'Went dojo hopping?'] };
+const luck = Math.random();
+const hopLine = () => { const l = /Dan/i.test(me().grade) ? HOP.dan : HOP.kyu; return l[Math.floor(luck * l.length)] + ' Add it here'; };
 // The Keiko days of the last week. Today is always there: with no Keiko at Fudoshin, it is for training somewhere else.
 const logDays = () => { const t = today(), l = st().days.filter((d) => d.date <= t && diff(t, d.date) <= 7).sort((a, b) => (a.date < b.date ? 1 : -1)); return l.some((d) => d.date === t) ? l : [{ date: t, off: true }, ...l]; };
 function LogTab() {
@@ -193,12 +198,12 @@ function LogTab() {
   const D4 = html`<section class="sec"><div class="sp"><h2>When did you train?</h2><span class="s">Up to 1 week ago</span></div><div class=${days.length > 4 ? 'scroll' : 'g4'}>${days.map((d) => html`<${Chip} key=${d.date} cls="day" on=${d.date === cur.date} pick=${() => chosen(d)} label=${long(d.date) + (d.off ? ', no Keiko at Fudoshin' : d.no ? ', no practice' : d.sent ? ', already sent' : '')}><small>${d.no ? 'No practice' : d.sent ? '✓ Sent' : d.date === t ? 'Today' : DAY[wd(d.date)]}</small><b>${dm(d.date)}</b><//>`)}</div></section>`;
   // Fudoshin cancelled this day: nothing to send to a sensei, but the member may have trained elsewhere
   if (cur.no || cur.off) return html`<${Screen} head=${html`<${LogHead}/>`}><${Waiting}/>${D4}
-    <section class="card sec"><div><h2>${long(cur.date)}</h2><p style="margin-top:4px">No ${cur.off ? 'Keiko' : 'practice'} at Fudoshin ${cur.date === t ? 'today' : 'that day'}.</p></div><${Btn} on=${() => set({ view: 'extra', at: cur.date, away: true })}>Trained somewhere else? Add it here<//></section><//>`;
+    <section class="card sec"><div><h2>${long(cur.date)}</h2><p style="margin-top:4px">No ${cur.off ? 'Keiko' : 'practice'} at Fudoshin ${cur.date === t ? 'today' : 'that day'}.</p></div><${Btn} on=${() => set({ view: 'extra', at: cur.date, away: true })}>${hopLine()}<//></section><//>`;
   if (cur.sent || cur.done) return html`<${Screen} head=${html`<${LogHead}/>`} foot=${html`${cur.done && !cur.sent && !cur.taught && html`<${Btn} on=${() => set({ view: 'late' })}>Check the list<//>`}<${Btn} two on=${() => set({ view: 'extra' })}>Add an extra Keiko<//>`}><${Waiting}/>${D4}
     <section class="card"><h2>${long(cur.date)}</h2><p style="margin-top:4px">${cur.done ? (cur.taught ? 'You taught this Keiko. The list is confirmed.' : cur.by + ', confirmed') : 'You sent your list. ' + (cur.locked ? 'A sensei' : 'The sensei') + ' still has to confirm it.'}</p></section>${!open.length && html`<${Empty}>You have sent every Keiko of the last 7 days.<//>`}<//>`;
   return html`<${Screen} head=${html`<${LogHead}/>`} foot=${html`<p class="s mid">${self ? 'You can still add or remove names before you confirm.' : 'You can submit only once, so check it first.'}</p><${Btn} off=${!ready} on=${save}>${self ? 'Save Keiko' : ready ? 'Submit my list' : 'Pick the sensei first'}<//>`}>
     <${Waiting}/>${D4}
-    <${Btn} two on=${() => set({ view: 'extra' })}>Trained at another dojo? Add it here<//>
+    <${Btn} two on=${() => set({ view: 'extra' })}>${hopLine()}<//>
     ${cur.kind && html`<div class="line"><p class="b">${cur.name}</p><p class="s">${cur.place}${cur.kind === 'Practice' ? (hours(cur) ? ', ' + hours(cur) : '') : (cur.of > 1 ? ', day ' + cur.nth + ' of ' + cur.of : '') + ', ' + cur.held + ' Keiko ' + (cur.date === t ? 'today' : 'that day')}</p></div>`}
     <section class="sec"><h2>Who’s your sensei?</h2>
       ${mine && cur.base && cur.base !== mid && !cur.locked && html`<div class="amb sp" style="align-items:center"><span>${tname(cur.base)} chose you to teach.</span>${cur.date === t && html`<button type="button" class="lnk" onClick=${() => go('upcoming')}>Pass it on</button>`}</div>`}
