@@ -7,11 +7,12 @@ const get = (k, d) => { try { const v = localStorage.getItem(P + k); return v ==
 const set = (k, v) => { mem[k] = v; try { v === null ? localStorage.removeItem(P + k) : localStorage.setItem(P + k, JSON.stringify(v)); } catch { /* storage is full or blocked: keep it in memory */ } };
 export const pref = { get, set };
 
-export const store = { token: get('token', null), state: get('state', null), out: get('out', []), problems: get('problems', []), name: get('name', ''), skew: get('skew', 0), at: get('at', 0), online: true, busy: false, asked: false };
+export const store = { token: get('token', null), state: get('state', null), out: get('out', []), problems: get('problems', []), name: get('name', ''), skew: get('skew', 0), at: get('at', 0), asked: get('asked', false), online: true, busy: false };
 const subs = new Set();
 export const onChange = (f) => { subs.add(f); return () => subs.delete(f); };
 const tell = () => subs.forEach((f) => f());
-const save = () => { ['token', 'state', 'out', 'problems', 'name', 'skew', 'at'].forEach((k) => set(k, store[k])); tell(); };
+const KEPT = { token: null, state: null, out: [], problems: [], name: '', skew: 0, at: 0, asked: false };
+const save = () => { Object.keys(KEPT).forEach((k) => set(k, store[k])); tell(); };
 
 export const newId = () => { const a = new Uint8Array(12); crypto.getRandomValues(a); return Array.from(a, (x) => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join(''); };
 const manila = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -40,6 +41,12 @@ async function call(req) {
     const j = await r.json(); if (!j || typeof j.ok !== 'boolean') throw new Error('bad answer'); return j;
   } finally { clearTimeout(t); }
 }
+
+// why the dojo could not be asked, said truthfully
+const why = (e) => e?.name === 'AbortError' ? 'The Google Sheet took too long to answer. Please try again.'
+  : e?.name === 'SyntaxError' || e?.message === 'bad answer' ? 'The Google Sheet did not answer properly. Please try again in a moment.'
+  : !navigator.onLine || e?.message === 'offline' ? 'No internet right now. Please try again when you are online.'
+  : 'Could not reach the Google Sheet. Check your internet and try again.';
 
 // ---------- one request at a time
 let line = Promise.resolve();
@@ -72,7 +79,7 @@ async function send(extra) {
     });
     store.out = store.out.filter((o) => !done.has(o.id)); take(ans); save();
     return last || { ok: true };
-  } catch { store.online = false; return { ok: false, offline: true, error: 'No internet right now. Please try again when you are online.' }; } finally { store.busy = false; tell(); }
+  } catch (e) { store.online = false; return { ok: false, offline: true, error: why(e) }; } finally { store.busy = false; tell(); }
 }
 export const sync = () => inLine(async () => { const r = await send(); if (r.ok && mineOut().length) return send(); return r; });
 
@@ -92,7 +99,7 @@ export const login = (name, pin) => inLine(async () => {
     const ans = await call({ login: { name, pin } }); store.online = true;
     if (!ans.ok) return ans;
     store.name = ans.state.me.name; take(ans); save(); return { ok: true };
-  } catch { store.online = false; return { ok: false, code: 'offline', error: 'No internet right now. The first login needs internet.' }; } finally { store.busy = false; tell(); }
+  } catch (e) { store.online = false; return { ok: false, code: 'offline', error: why(e) }; } finally { store.busy = false; tell(); }
 }).then((r) => { if (r.ok && mineOut().length) sync(); return r; });
 export const demoLogin = async (pid) => { store.token = 'demo-' + pid; store.state = null; const r = await inLine(() => send()); return r; };
 export async function logout() {
