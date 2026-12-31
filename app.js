@@ -63,12 +63,25 @@ const Tag = ({ c = '', i, children }) => html`<span class=${'tag ' + c}>${i && h
 const Nav = () => {
   const s = st(), t = today(), n = (s.issues || []).filter((x) => x.stale || !x.decided).length;
   const conf = sensei() || (teacher() && (s.confirm.some((c) => !c.asAdmin) || s.days.some((d) => d.date >= t && d.expected === me().id)));
-  const T = [['log', 'Log a Keiko', I.plus], ['records', 'My records', I.bars], conf && ['confirm', 'Confirm', I.tick], admin() && ['issues', 'Issues', I.flag, n]].filter(Boolean);
+  const T = [['log', 'Log a Keiko', I.plus], ['records', 'My records', I.bars], conf && ['confirm', 'Confirm', I.tick, waitingList().length], admin() && ['issues', 'Issues', I.flag, n]].filter(Boolean);
   return html`<nav class="nav" aria-label="Main">${T.map(([k, l, i, b]) => html`<button type="button" key=${k} aria-current=${nav.tab === k ? 'page' : undefined} onClick=${() => { if (k === 'log' && drafts.log && /^(saved|late)$/.test(drafts.log.view)) { drafts.log.view = ''; drafts.log.day = ''; } tab(k); }}><span class="ic"><${Icon} d=${i} s=${24} w=${2}/>${b ? html`<span class="badge">${b}</span>` : ''}</span>${l}</button>`)}</nav>`;
 };
 const Screen = ({ head, foot, children }) => html`${head}<main key="m">${children}</main>${foot && html`<div class="foot">${foot}</div>`}<${Nav}/>`;
 const Empty = ({ children }) => html`<p class="card s">${children}</p>`;
 const Sheet = ({ close, children }) => html`<div class="veil" onClick=${(e) => e.target === e.currentTarget && close()}><div class="pop" role="dialog" aria-modal="true">${children}</div></div>`;
+
+// ---------- updates: the phone checks once a week (sw.js), or now when asked
+const born = Date.now();
+const askWorker = () => new Promise((ok) => {
+  const w = 'serviceWorker' in navigator && navigator.serviceWorker.controller; if (!w) return ok(null);
+  const ch = new MessageChannel(), t = setTimeout(() => ok({ ok: false }), 30000); ch.port1.onmessage = (e) => { clearTimeout(t); ok(e.data); }; w.postMessage({ check: true, born }, [ch.port2]);
+});
+async function updateNow() {
+  const r = await askWorker(); if (!r) return location.reload();
+  if (!r.ok) return toast('Could not check. Connect to the internet and try again.', true);
+  if (!r.changed) return toast('You have the latest version');
+  toast('New version found. Restarting.'); setTimeout(() => location.reload(), 900);
+}
 
 // ---------- login and first PIN
 function Pins({ pin, set, word = 'PIN' }) {
@@ -93,6 +106,7 @@ function Login() {
     <${Pins} pin=${pin} set=${setPin}/>
     ${mins > 0 ? html`<${Btn} off>Wait ${plural(mins, 'minute')}<//><p class="amb" role="alert">The PIN was wrong 5 times. You can try again in ${plural(mins, 'minute')}.</p>` : html`<${Btn} on=${enter} off=${!ready}>Log in<//>${err ? html`<p class="amb" role="alert">${err}</p>` : html`<p class="s mid">The first login on this phone needs internet. After that, you can log Keiko offline.</p>`}`}
     <p class="s mid">Forgot your PIN? Ask your dojo admin.</p>
+    ${!D.DEMO && html`<p class="mid"><button type="button" class="lnk" onClick=${updateNow}>Update the app</button></p>`}
   </main>`;
 }
 function Demo() {
@@ -145,7 +159,7 @@ function LogTab() {
   const cur = days.find((d) => d.date === dr.day) || days[0], f = cur && (dr[cur.date] = dr[cur.date] || {}), put = (o) => { Object.assign(f, o); set({}); }, view = dr.view;
   if (cur && view && view !== 'saved' && view !== 'extra') dr.day = cur.date; // stay on this day while a form is open
   if (view === 'extra') return html`<${Extra} close=${() => set({ view: '' })} saved=${() => { set({ view: '' }); tab('records'); }}/>`;
-  if (!cur) return html`<${Screen} head=${html`<${LogHead}/>`}><${Empty}>There was no Keiko in the last 7 days.<//>
+  if (!cur) return html`<${Screen} head=${html`<${LogHead}/>`}><${Waiting}/><${Empty}>There was no Keiko in the last 7 days.<//>
     <${Btn} two on=${() => set({ view: 'extra' })}>Add an extra Keiko<//><//>`;
   if (view === 'saved') return html`<${Saved} date=${dr.saved} other=${() => set({ view: '', day: '' })} extra=${() => set({ view: 'extra' })}/>`;
   if (view === 'other') return html`<${Senpai} skip=${me().id} close=${() => set({ view: '' })} use=${(id) => { put({ sensei: id, self: false }); set({ view: '' }); }}/>`;
@@ -172,10 +186,10 @@ function LogTab() {
   const save = () => { queue('submit', { id: newId(), date: cur.date, sensei: pick, taught: self, count: f.count || 'Bonus', who: who.filter((x) => x !== pick), n: kc, made: today(), shown: cur.locked ? cur.teacher || 'Various Sensei' : tname(pick) }, 'Your list for ' + short(cur.date)); f.sum = { self, sensei: cur.locked ? cur.name + ', ' + (cur.teacher || 'Various Sensei') + ', ' + kc + ' Keiko' : self ? 'Taught by you' : tname(pick), who: who.filter((x) => x !== pick).map(pname), boss: cur.locked || gsOf(pick) ? '' : tname(pick) }; set({ view: 'saved', saved: cur.date }); };
   const chosen = (d) => { set({ day: d.date }); if (d.done && !d.sent && !d.taught) set({ view: 'late' }); };
   const D4 = html`<section class="sec"><div class="sp"><h2>When did you train?</h2><span class="s">Up to 1 week ago</span></div><div class=${days.length > 4 ? 'scroll' : 'g4'}>${days.map((d) => html`<${Chip} key=${d.date} cls="day" on=${d.date === cur.date} pick=${() => chosen(d)} label=${long(d.date) + (d.sent ? ', already sent' : '')}><small>${d.sent ? '✓ Sent' : d.date === t ? 'Today' : DAY[wd(d.date)]}</small><b>${dm(d.date)}</b><//>`)}</div></section>`;
-  if (cur.sent || cur.done) return html`<${Screen} head=${html`<${LogHead}/>`} foot=${html`${cur.done && !cur.sent && !cur.taught && html`<${Btn} on=${() => set({ view: 'late' })}>Check the list<//>`}<${Btn} two on=${() => set({ view: 'extra' })}>Add an extra Keiko<//>`}>${D4}
+  if (cur.sent || cur.done) return html`<${Screen} head=${html`<${LogHead}/>`} foot=${html`${cur.done && !cur.sent && !cur.taught && html`<${Btn} on=${() => set({ view: 'late' })}>Check the list<//>`}<${Btn} two on=${() => set({ view: 'extra' })}>Add an extra Keiko<//>`}><${Waiting}/>${D4}
     <section class="card"><h2>${long(cur.date)}</h2><p style="margin-top:4px">${cur.done ? (cur.taught ? 'You taught this Keiko. The list is confirmed.' : cur.by + ', confirmed') : 'You sent your list. ' + (cur.locked ? 'A sensei' : 'The sensei') + ' still has to confirm it.'}</p></section>${!open.length && html`<${Empty}>You have sent every Keiko of the last 7 days.<//>`}<//>`;
   return html`<${Screen} head=${html`<${LogHead}/>`} foot=${html`<p class="s mid">${self ? 'You can still add or remove names before you confirm.' : 'You can submit only once, so check it first.'}</p><${Btn} off=${!ready} on=${save}>${self ? 'Save Keiko' : ready ? 'Submit my list' : 'Pick the sensei first'}<//>`}>
-    ${D4}
+    <${Waiting}/>${D4}
     ${cur.kind && html`<div class="line"><p class="b">${cur.name}</p><p class="s">${cur.place}${cur.kind === 'Practice' ? (hours(cur) ? ', ' + hours(cur) : '') : (cur.of > 1 ? ', day ' + cur.nth + ' of ' + cur.of : '') + ', ' + cur.held + ' Keiko ' + (cur.date === t ? 'today' : 'that day')}</p></div>`}
     <section class="sec"><h2>Who’s your sensei?</h2>
       ${mine && cur.base && cur.base !== mid && !cur.locked && html`<div class="amb sp" style="align-items:center"><span>${tname(cur.base)} chose you to teach.</span>${cur.date === t && html`<button type="button" class="lnk" onClick=${() => go('upcoming')}>Pass it on</button>`}</div>`}
@@ -231,8 +245,15 @@ function Late({ d, close }) {
 }
 
 // ---------- my records
-const SHOW = [['year', 'Keiko this year'], ['count', 'Keiko since last grading'], ['next', 'Next rank'], ['month', 'Monthly attendance'], ['who', 'Who I trained with'], ['sensei', 'Classes taught per sensei'], ['bonus', 'Bonus Keiko'], ['extra', 'Extra Keiko']];
+const SHOW = [['year', 'Keiko this year'], ['count', 'Keiko since last grading'], ['next', 'Next rank'], ['month', 'Monthly attendance'], ['who', 'Who I trained with'], ['sensei', 'Classes taught per sensei'], ['bonus', 'Bonus Keiko'], ['extra', 'Extra Keiko'], ['summary', 'Yearly summary']];
 const STAT = { phone: ['Saved on this phone', I.phone, 'n'], wait: ['Waiting for sensei', I.clock, 'w'], ok: ['Confirmed', I.tick, ''], no: ['Not counted', I.cross, 'r'] };
+function Year({ L }) {
+  const [at, set] = useState(0), v = L[at] || L[0], line = (l, x) => html`<div class="sp" style="padding-top:7px"><span>${l}</span><b style="text-align:right">${x}</b></div>`;
+  return html`<section class="card"><h2>My ${v.y}${String(v.y) === today().slice(0, 4) ? ' so far' : ''}</h2>${L.length > 1 && html`<div class="g2" style="margin:8px 0 4px">${L.map((x, i) => html`<${Chip} key=${x.y} cls="c" on=${x === v} pick=${() => set(i)}>${x.y}<//>`)}</div>`}
+    ${line('Keiko', v.n)}${line('Best month', v.best ? v.best.l + ', ' + v.best.n + ' Keiko' : 'None yet')}${v.b > 0 && line('Bonus Keiko', v.b)}${v.x > 0 && line('Keiko at other dojos', v.x)}
+    ${v.mates.length > 0 && html`<h3 style="margin-top:14px">Your mat mob</h3>${v.mates.map((p) => line(p.l, p.n))}`}
+    <p class="s" style="margin-top:8px">From Keiko confirmed in the app.</p></section>`;
+}
 function Record({ r, show, own }) {
   const c = r.c, y = today().slice(0, 4), max = Math.max(8, ...r.months.map((m) => m.n + m.b + m.x)), h = (n) => 'height:' + (n * 70) / max + 'px', [all, setAll] = useState(false), more = all ? r.log : r.log.slice(0, 20);
   return html`${(show.year || show.count) && html`<div class="two">${show.year && html`<section class="card"><p class="big">${c.year}</p><h2 style="margin-top:8px">Keiko this year</h2><p class="s">Since 1 Jan ${y}</p></section>`}${show.count && html`<section class="card">${c.known ? html`<p class="big">${c.since}</p><h2 style="margin-top:8px">Since last grading</h2><p class="s">${r.grade}${r.last ? ', ' + dmy(r.last) : ''}</p>` : html`<h2>Since last grading</h2><p class="s" style="margin-top:6px">${own ? 'Not added yet. Your dojo admin will add it.' : 'The older count is not added yet.'}</p>`}</section>`}</div>`}
@@ -240,22 +261,24 @@ function Record({ r, show, own }) {
   ${show.month && html`<section class="card"><div class="sp" style="align-items:center;margin:-8px 0 4px;min-height:44px"><h2>Monthly attendance</h2>${own && html`<button type="button" class="lnk" onClick=${() => { (drafts.log = drafts.log || {}).view = 'extra'; tab('log'); }}>Add other dojo</button>`}</div>
     <div class="bars">${r.months.map((m) => html`<div role="img" aria-label=${m.l + ': ' + m.n + ' Fudoshin, ' + m.b + ' bonus, ' + m.x + ' other dojos'}><span class="b" style="white-space:nowrap">${m.n}${m.b > 0 && html`<span style="color:var(--bonus)">+${m.b}</span>`}${m.x > 0 && html`<span style="color:var(--other)">+${m.x}</span>`}</span>${m.x > 0 && html`<i style=${h(m.x) + ';background:var(--other);border-radius:4px 4px 0 0;margin-bottom:2px'}></i>`}${m.b > 0 && html`<i style=${h(m.b) + ';background:var(--bonus);margin-bottom:2px;border-radius:' + (m.x ? 0 : '4px 4px 0 0')}></i>`}<i style=${h(m.n) + ';background:var(--onl);border-radius:' + (m.x || m.b ? 0 : '4px 4px 0 0')}></i><span style="color:var(--mut);margin-top:3px">${m.l}</span></div>`)}</div>
     <div class="key"><span><i style="background:var(--onl)"></i>Fudoshin</span><span><i style="background:var(--bonus)"></i>Bonus</span><span><i style="background:var(--other)"></i>Other dojos</span></div><p class="s" style="margin-top:4px">Bonus and other dojos are not in Fudoshin count.</p></section>`}
+  ${own && show.summary && r.years && r.years.length > 0 && html`<${Year} L=${r.years}/>`}
   ${show.who && html`<section class="card"><h2>${own ? 'Who I trained with' : 'Trained with'}</h2>${r.mates.map((p) => html`<div class="sp" style="padding-top:7px"><span>${p.l}</span><b>${p.n}</b></div>`)}${!r.mates.length && html`<p class="s">Nothing yet.</p>`}</section>`}
   ${show.sensei && html`<section class="card"><h2>Classes taught per sensei</h2><p class="s">From the Keiko ${own ? 'you' : 'they'} attended</p>${r.taught.map((p) => html`<div class="sp" style="padding-top:7px"><span>${p.l}</span><b>${p.n}</b></div>`)}</section>`}
-  ${show.bonus && html`<section class="card"><h2>Bonus Keiko (${r.bonus.reduce((a, b) => a + b.n, 0)})</h2><p class="s" style="margin:2px 0 4px">More than one Keiko in a seminar or event day, and Keiko ${own ? 'you' : 'they'} taught if ${own ? 'you' : 'they'} count them here. Kept apart from the Fudoshin count.</p>${r.bonus.map((p) => html`<div class="sp" style="padding:7px 0;border-top:1px solid var(--line)"><div><p class="b">${short(p.d)}</p><p class="s">${p.w}</p></div><b style="color:var(--bonus)">+${p.n}</b></div>`)}</section>`}
+  ${show.bonus && html`<section class="card"><h2>Bonus Keiko (${r.bn ?? r.bonus.reduce((a, b) => a + b.n, 0)})</h2><p class="s" style="margin:2px 0 4px">More than one Keiko in a seminar or event day, and Keiko ${own ? 'you' : 'they'} taught if ${own ? 'you' : 'they'} count them here. Kept apart from the Fudoshin count.</p>${r.bonus.map((p) => html`<div class="sp" style="padding:7px 0;border-top:1px solid var(--line)"><div><p class="b">${short(p.d)}</p><p class="s">${p.w}</p></div><b style="color:var(--bonus)">+${p.n}</b></div>`)}${r.b0 > 0 && html`<div class="sp" style="padding:7px 0;border-top:1px solid var(--line)"><p class="b">Before the app</p><b style="color:var(--bonus)">+${r.b0}</b></div>`}</section>`}
   ${show.extra && html`<section class="card"><div class="sp"><h2>Extra Keiko (${r.xn ?? r.extras.length})</h2>${own && html`<button type="button" class="lnk" style="margin:-10px 0" onClick=${() => { (drafts.log = drafts.log || {}).view = 'extra'; tab('log'); }}>Add</button>`}</div><p class="s">Not in ${own ? 'your' : 'the'} Fudoshin count.${own || r.share ? '' : ' Only the number is shown. The member can choose to share the details.'}</p>${own && html`<${ShareExtra}/>`}${r.extras.map((x) => html`<div style="padding:7px 0;border-top:1px solid var(--line);margin-top:4px"><p class="b">${short(x.d)}</p><p class="s">${[x.w === 'Our dojo' ? 'Our dojo, second Keiko that day' : 'Another dojo', x.dojo, x.s, x.note].filter(Boolean).join(', ')}</p></div>`)}</section>`}
   <section class="sec"><div><h2>${own ? 'My Keiko' : 'Keiko'}</h2><p class="s">Only confirmed Keiko are counted above.</p></div>${r.log.length ? html`<div class="list">${more.map((e) => html`<div class="row"><div class="g"><p class="b">${short(e.d)}</p><p class="s">${e.s}${e.t === 'ok' && e.c === 'None' ? ', not counted' : ''}</p></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px"><${Tag} c=${STAT[e.t][2]} i=${STAT[e.t][1]}>${STAT[e.t][0]}<//>${e.admin && html`<${Tag} c="w">By dojo admin<//>`}</div></div>`)}</div>${r.log.length > 20 && !all && html`<${Btn} two on=${() => setAll(true)}>Show all<//>`}` : html`<${Empty}>${own ? 'Your confirmed Keiko will show here.' : 'No Keiko yet.'}<//>`}</section>
   ${(r.aikikai || r.yuk) && html`<section class="card"><h2>Membership numbers</h2>${[['Aikikai Membership No.', r.aikikai], ['Yukyusha No.', r.yuk]].filter((x) => x[1]).map(([l, v]) => html`<div class="sp" style="padding-top:7px"><span>${l}</span><b style="overflow-wrap:anywhere;text-align:right">${v}</b></div>`)}</section>`}
   <div class="vouch"><${Tag} i=${I.tick}>Fudoshin can vouch for ${c.vouched}${c.known && c.since !== c.vouched ? ' of ' + c.since : ''}<//></div>`;
 }
 function RecordsTab() {
-  const k = 'show:' + me().id, [show, setShow] = useState(D.pref.get(k, { year: true, count: true, month: true })), [sheet, setSheet] = useState(''), n = st().notices.filter((x) => !x.seen).length, out = D.waiting();
+  const k = 'show:' + me().id, [show, setShow] = useState(() => ({ summary: true, ...D.pref.get(k, { year: true, count: true, month: true }) })), [sheet, setSheet] = useState(''), n = st().notices.filter((x) => !x.seen).length, out = D.waiting();
   const flip = (x) => { const s = { ...show, [x]: !show[x] }; setShow(s); D.pref.set(k, s); }, leave = async () => { Object.keys(drafts).forEach((x) => delete drafts[x]); await D.logout(); nav.stack = []; nav.tab = 'log'; paint(); };
   return html`<${Screen} head=${html`<${Head} t="My records" s=${me().name + ', ' + me().grade}><${HB} on=${() => setSheet('out')}>Log out<//><${HB} on=${() => setSheet('show')}>Choose<//><//>`}>
     ${n > 0 && html`<button type="button" class="line sp" style="text-align:left" onClick=${() => go('notices')}><span class="b">${n === 1 ? '1 change' : n + ' changes'} to your Keiko</span><span class="b" style="color:var(--acc)">See</span></button>`}
     ${!store.online && html`<p class="s mid">You are offline. This is the last copy, from ${store.at ? new Date(store.at).toLocaleString('en-GB', { timeZone: 'Asia/Manila', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) : 'before'}.</p>`}
     <${Record} r=${st().mine} show=${show} own/>
-    ${n === 0 && st().notices.length > 0 && html`<button type="button" class="lnk" onClick=${() => go('notices')}>See older changes</button>`}<//>
+    ${n === 0 && st().notices.length > 0 && html`<button type="button" class="lnk" onClick=${() => go('notices')}>See older changes</button>`}
+    <section class="card sec"><div><h2>App updates</h2><p class="s">The app looks for a new version once a week. Your Keiko are still sent and read every time.</p></div><${Btn} two on=${updateNow}>Update now<//></section><//>
     ${sheet === 'show' && html`<${Sheet} close=${() => setSheet('')}><div><h3>Choose what to show</h3><p class="s">This only changes your own screen.</p></div><div>${SHOW.map(([x, l]) => html`<label class="check"><span>${l}</span><input type="checkbox" checked=${!!show[x]} onChange=${() => flip(x)}/></label>`)}</div><${Btn} on=${() => setSheet('')}>Done<//><//>`}
     ${sheet === 'out' && html`<${Sheet} close=${() => setSheet('')}><h3>Log out of this phone?</h3>${out.length > 0 && html`<div class="amb"><p class="b">${out.length === 1 ? '1 thing is' : out.length + ' things are'} not sent yet</p><p>${listing(out.slice(0, 4).map((o) => o.label || 'A change'))} ${out.length === 1 ? 'is' : 'are'} saved only on this phone. Connect to the internet first, or ${out.length === 1 ? 'it' : 'they'} will be lost.</p></div>`}<p>You need internet and your PIN to log in again.</p><${Btn} on=${() => setSheet('')}>Stay logged in<//><button type="button" class=${'btn2'} style=${out.length ? 'color:var(--red);border-color:#8A5148' : ''} onClick=${leave}>${out.length ? 'Log out and lose this' : 'Log out'}</button><//>`}`;
 }
@@ -276,7 +299,7 @@ function MembersPage() {
 function PersonPage({ id }) {
   const m = member(id) || {}, [r, set] = useState(null), [err, setErr] = useState('');
   const load = () => act('person', { id }).then((x) => (x.ok ? set(x.data) : setErr(x.error))); useEffect(() => { load(); }, [id]);
-  return html`<${Screen} head=${html`<${Head} t=${m.n || 'Member'} s=${m.g}><${Back}/><//>`}>${r ? html`<${Record} r=${r} show=${{ year: 1, count: 1, next: 1, month: 1, bonus: r.bonus.length > 0, extra: r.xn > 0, sensei: 1 }}/>` : html`<${Empty}>${err || 'Getting their records.'}<//>`}<//>`;
+  return html`<${Screen} head=${html`<${Head} t=${m.n || 'Member'} s=${m.g}><${Back}/><//>`}>${r ? html`<${Record} r=${r} show=${{ year: 1, count: 1, next: 1, month: 1, bonus: r.bn > 0, extra: r.xn > 0, sensei: 1 }}/>` : html`<${Empty}>${err || 'Getting their records.'}<//>`}<//>`;
 }
 function Candidates() {
   const R = st().ranks, ready = R.filter((r) => r.c.ready), soon = R.filter((r) => r.c.soon), card = (r) => html`<div class="row"><div class="g"><p class="b">${r.n}</p><p class="s">${r.g}, ${r.c.since} Keiko, ${r.c.vouched} vouched</p><p class="s">${r.c.ready ? (r.c.reached ? 'Reached it on ' + long(r.c.reached) : 'Reached the minimum') : r.c.text}</p></div><${Tag} c=${r.c.ready ? '' : 'w'}>For ${r.c.next}<//></div>`;
@@ -317,11 +340,17 @@ function Promote({ pre }) {
 
 // ---------- confirm attendance
 const byText = (r) => (r.by && r.by.length ? (r.by.length > 2 ? 'Tagged by ' + r.by.length + ' members' : 'Tagged by ' + listing(r.by.map(first))) : 'Not tagged by anyone');
+// Keiko this sensei still has to confirm: lists were sent, or the day has passed
+const waitingList = () => (st().confirm || []).filter((c) => !c.asAdmin && !c.done && (c.picked > 0 || (c.date < today() && c.date >= '2027-01-01'))); // empty days from before the app started are not listed
+function Waiting() {
+  const L = waitingList(); if (!L.length) return null;
+  return html`<section class="sec"><div><h2>Waiting for you (${L.length})</h2><p class="s">Keiko you still have to confirm</p></div><div class="list">${L.map((c) => html`<button type="button" class="row" key=${c.key} onClick=${() => { (drafts.confirm = drafts.confirm || {}).key = c.key; tab('confirm'); }}><div class="g"><p class="b">${short(c.date)}${/#/.test(c.key) ? ' (' + c.key.split('#')[1] + ')' : ''}</p><p class="s">${c.part ? 'Partly confirmed' : c.picked ? plural(c.picked, 'list') + ' sent' : 'Nobody submitted'}${isSem(c) ? ', ' + c.info.kind.toLowerCase() : ''}</p></div><span class="b" style="color:var(--acc)">Confirm</span></button>`)}</div></section>`;
+}
 const isSem = (c) => !!c.info.kind && c.info.kind !== 'Practice';
 const chipNote = (c) => (c.done ? (c.late.some((l) => !l.said) ? 'Late lists' : 'Confirmed') : c.part ? 'Partly confirmed' : isSem(c) ? c.info.kind + (c.info.of > 1 ? ', day ' + c.info.nth : '') : c.guest ? 'Guest sensei' : c.sent.length ? 'Members sent lists' : 'Nobody submitted');
 const said = {}; // late names decided since the app was opened
 function ConfirmTab({ only }) {
-  const L = only ? st().confirm.filter((c) => c.key === only) : st().confirm.filter((c) => !c.asAdmin).slice(0, 20), dr = drafts.confirm || (drafts.confirm = {}), [, re] = useState(0), put = (o) => { Object.assign(dr, o); re((x) => x + 1); };
+  const L = only ? st().confirm.filter((c) => c.key === only) : st().confirm.filter((c) => !c.asAdmin).filter((c, i) => !c.done || i < 20), dr = drafts.confirm || (drafts.confirm = {}), [, re] = useState(0), put = (o) => { Object.assign(dr, o); re((x) => x + 1); };
   const c = (!only && L.find((x) => x.key === dr.key)) || (only ? L[0] : L.find((x) => !x.done) || L[0]), adm = !!only;
   const buttons = adm ? html`<${Back}/>` : staff() ? html`<${HB} on=${() => go('guests')}>Guests<//><${HB} on=${() => go('upcoming')}>Upcoming<//>` : html`<${HB} on=${() => go('upcoming')}>Upcoming<//>`, who = adm ? roleA() : sensei() ? me().shown : role();
   if (!c) return html`<${Screen} head=${html`<${Head} t="Attendance" s=${who}>${buttons}<//>`}><${Empty}>${adm ? 'This Keiko is already confirmed.' : 'No Keiko to confirm yet. After a Keiko you taught, it shows here.'}<//><//>`;
@@ -461,11 +490,12 @@ function SetupMembers({ tabs }) {
 }
 function MemberEdit({ id }) {
   const m = id && st().all.find((x) => x.id === id), num = () => { const a = new Uint32Array(1); let n; do { crypto.getRandomValues(a); n = String(a[0] % 1000000).padStart(6, '0'); } while (/^(\d)\1{5}$/.test(n) || '01234567890'.includes(n) || '09876543210'.includes(n)); return n; };
-  const [f, set] = useState(m ? { ...m, before: String(m.before ?? '') } : { name: '', grade: GRADES[1], tag: 'Member', last: '', before: '0', aikikai: '', yuk: '', active: true }), [pin, setPin] = useState(m ? '' : num()), p = (k) => (x) => set({ ...f, [k]: x }), ok = f.name.trim();
-  const save = async () => { const r = await ask('saveMember', { id, name: f.name.trim(), grade: f.grade, tag: f.tag, last: f.last, before: f.before.trim(), aikikai: (f.aikikai || '').trim(), yuk: (f.yuk || '').trim(), active: f.active, pin: pin || undefined }); if (r) { toast(m ? 'Member saved' : f.name.trim() + ' was added'); back(); } };
+  const [f, set] = useState(m ? { ...m, before: String(m.before ?? ''), bonus0: String(m.bonus0 ?? '') } : { name: '', grade: GRADES[1], tag: 'Member', last: '', before: '0', bonus0: '', aikikai: '', yuk: '', active: true }), [pin, setPin] = useState(m ? '' : num()), p = (k) => (x) => set({ ...f, [k]: x }), ok = f.name.trim();
+  const save = async () => { const r = await ask('saveMember', { id, name: f.name.trim(), grade: f.grade, tag: f.tag, last: f.last, before: f.before.trim(), bonus0: f.bonus0.trim(), aikikai: (f.aikikai || '').trim(), yuk: (f.yuk || '').trim(), active: f.active, pin: pin || undefined }); if (r) { toast(m ? 'Member saved' : f.name.trim() + ' was added'); back(); } };
   return html`<${Screen} head=${html`<${Head} t=${m ? 'Edit member' : 'Add a member'} s=${roleA()}><${Back}/><//>`} foot=${html`<${Btn} off=${!ok} on=${save}>${!ok ? 'Enter a name first' : m ? 'Save member' : 'Add this member'}<//>`}>
     <${Field} l="Name" v=${f.name} set=${p('name')} ph="Full name"/><div class="two"><${Select} l="Grade" v=${f.grade} set=${(g) => set({ ...f, grade: g, ...(!m && f.before === (g === GRADES[1] ? '' : '0') ? { before: g === GRADES[1] ? '0' : '' } : {}) })} opts=${GRADES.map((g) => [g, g])}/><${Select} l="Tag" v=${f.tag} set=${p('tag')} opts=${['Member', 'Sensei', 'Substitute'].map((x) => [x, x])}/></div><p class="s">Ranks from 1st Dan up should match Aikikai records.</p>
     <div class="two"><${Field} l="Last grading" type="date" max=${today()} v=${f.last} set=${p('last')}/><${Field} l="Keiko before the app" mode="numeric" v=${f.before} set=${(x) => p('before')(x.replace(/\D/g, ''))} ph="Not known yet"/></div><p class="s">${m ? 'Counted from the last grading. The app adds new confirmed Keiko to it.' : f.grade === GRADES[1] ? 'New members start at 6th Kyu with 0 Keiko. If they trained before the app, type their count, or empty the box if you do not know it yet.' : 'You can leave these empty and add them later.'}</p>
+    <${Field} l="Bonus Keiko before the app" mode="numeric" v=${f.bonus0} set=${(x) => p('bonus0')(x.replace(/\D/g, ''))} ph="If any"/><p class="s">Shown with their bonus Keiko, not in the Fudoshin count. It stays the same after a grading.</p>
     <div class="two"><${Field} l="Aikikai No." v=${f.aikikai} set=${p('aikikai')} ph="If known"/><${Field} l="Yukyusha No." v=${f.yuk} set=${p('yuk')} ph="If known"/></div><p class="s">Seen by the member, senseis and dojo admins only.</p>
     <section class="card sec"><div class="sp" style="align-items:center"><div><h2>${!m ? 'First PIN' : pin ? 'Temporary PIN' : 'PIN'}</h2>${pin && html`<p class="pin" aria-label=${pin}>${pin}</p>`}</div><button type="button" class="lnk" onClick=${() => setPin(num())}>${pin ? 'New number' : m && !m.pin ? 'Give a PIN' : 'Reset PIN'}</button></div><p class="s">${pin ? 'Give this to the member. It works after you save. They choose their own PIN when they log in.' : m.pin ? 'You cannot see a PIN. You can only reset it if the member forgets.' : 'This member has no PIN yet, so they cannot log in.'}</p></section>
     ${m && html`<section class="sec"><div class="g2">${[['Active', true], ['Inactive', false]].map(([l, v]) => html`<${Chip} cls="c" on=${f.active === v} pick=${() => set({ ...f, active: v })}>${l}<//>`)}</div><p class="s">${f.active ? 'Set to inactive if they stop training. Their records stay.' : 'They leave the lists and cannot log in. Their records stay.'}</p></section>`}<//>`;
@@ -515,6 +545,5 @@ guard(); D.watch();
 
 // ---------- keep the app on the phone, and up to date
 if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !window.KEIKO_NO_SW) navigator.serviceWorker.register('sw.js').catch(() => {});
-const born = Date.now();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - born > 6 * 36e5 && navigator.onLine && !nav.stack.length && !Object.keys((drafts.log || {})).some((k) => (drafts.log[k] || {}).who?.length && !drafts.log[k].sum)) location.reload(); });
 window.KEIKO_TEST = { store, nav, go, tab, D };

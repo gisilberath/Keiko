@@ -8,7 +8,7 @@ var Keiko = (function () {
 
   // tab name, then [column title, key, type, 'new' if the Sheet may add the column by itself]. t = text, d = date, n = number
   var TABLES = {
-    members: ['Members', [['ID', 'id', 't'], ['Name', 'name', 't'], ['Grade', 'grade', 't'], ['Tag', 'tag', 't'], ['Admin', 'admin', 't'], ['Active', 'active', 't'], ['Last grading', 'last', 'd'], ['Keiko before the app', 'before', 'n'], ['PIN', 'pin', 't'], ['Aikikai Membership No.', 'aikikai', 't', 'new'], ['Yukyusha No.', 'yuk', 't', 'new'], ['Share extra Keiko details', 'share', 't', 'new']]],
+    members: ['Members', [['ID', 'id', 't'], ['Name', 'name', 't'], ['Grade', 'grade', 't'], ['Tag', 'tag', 't'], ['Admin', 'admin', 't'], ['Active', 'active', 't'], ['Last grading', 'last', 'd'], ['Keiko before the app', 'before', 'n'], ['PIN', 'pin', 't'], ['Aikikai Membership No.', 'aikikai', 't', 'new'], ['Yukyusha No.', 'yuk', 't', 'new'], ['Share extra Keiko details', 'share', 't', 'new'], ['Bonus Keiko before the app', 'bonus0', 'n', 'new']]],
     schedule: ['Practice days', [['Day', 'day', 't'], ['Sensei', 'sensei', 't'], ['Starts', 'from', 't'], ['Ends', 'to', 't']]],
     needs: ['Promotion requirements', [['For rank', 'rank', 't'], ['Minimum Keiko', 'keiko', 'n'], ['Minimum years since last exam', 'years', 'n']]],
     attendance: ['Attendance', [['Date', 'date', 'd'], ['Name', 'name', 't'], ['Kind', 'kind', 't'], ['Keiko attended', 'n', 'n'], ['Count as', 'count', 't'], ['Status', 'status', 't'], ['Sensei', 'sensei', 't'], ['How', 'how', 't'], ['Changed', 'at', 't'], ['Person ID', 'pid', 't'], ['Keiko ID', 'key', 't']]],
@@ -201,7 +201,20 @@ var Keiko = (function () {
       if (dayInfo(db, l.date).no) return log.push({ d: l.date, s: 'No practice that day', t: 'no' });
       log.push({ d: l.date, s: l.taught === 'Yes' ? 'You taught' : l.sensei, t: isDone ? 'no' : 'wait' });
     });
-    return { id: m.id, name: m.name, grade: m.grade, aikikai: m.aikikai || '', yuk: m.yuk || '', last: m.last, c: c, months: months, bonus: bonus.sort(down).slice(0, 60), mates: rank(mates), taught: rank(taught), log: log.sort(down).slice(0, 120),
+    // the member's own summary of this year and last year, from the Keiko confirmed in the app
+    var years = forOther ? [] : [y, y - 1].map(function (yr) {
+      function mine(d) { return String(d).slice(0, 4) === String(yr); }
+      var R = rows.filter(function (r) { return mine(r.date); }), X = extras.filter(function (x) { return mine(x.date); }), by2 = {}, with_ = {}, n = 0, b = 0;
+      R.forEach(function (r) {
+        var k = +r.n || 1; if (r.count === 'Fudoshin') { n++; by2[r.date.slice(0, 7)] = (by2[r.date.slice(0, 7)] || 0) + 1; }
+        b += r.count === 'Fudoshin' ? k - 1 : r.count === 'Bonus' ? k : 0;
+        byKey[r.key].forEach(function (o) { if (o.pid !== m.id && o.kind !== 'Sensei') with_[o.name] = (with_[o.name] || 0) + 1; });
+      });
+      var top = Object.keys(by2).sort(function (a, c2) { return by2[c2] - by2[a] || (a < c2 ? 1 : -1); })[0];
+      return { y: yr, n: n, best: top ? { l: MONTHS[+top.slice(5) - 1], n: by2[top] } : null, b: b + X.filter(function (x) { return x.where === 'Our dojo'; }).length, x: X.filter(function (x) { return x.where !== 'Our dojo'; }).length, mates: rank(with_).slice(0, 5), any: R.length + X.length };
+    }).filter(function (v, i) { return !i || v.any; });
+    return { id: m.id, years: years, name: m.name, grade: m.grade, aikikai: m.aikikai || '', yuk: m.yuk || '', last: m.last, c: c, months: months, bonus: bonus.sort(down).slice(0, 60), b0: +m.bonus0 || 0, bn: bonus.reduce(function (a, x) { return a + x.n; }, +m.bonus0 || 0), // b0 = bonus Keiko from before the app, typed by an admin
+      mates: rank(mates), taught: rank(taught), log: log.sort(down).slice(0, 120),
       xn: extras.length, share: yes(m.share),
       extras: (forOther && !yes(m.share) ? [] : extras).map(function (x) { return { id: x.id, d: x.date, w: x.where === 'Our dojo' ? 'Our dojo' : 'Another dojo', dojo: x.dojo, s: x.sensei, note: x.notes }; }).sort(down).slice(0, 120) };
   }
@@ -434,6 +447,7 @@ var Keiko = (function () {
       if (!name) fail('Please enter a name.'); if (/,/.test(name)) fail('Please write the name without a comma.'); if (twin && twin !== m) fail('There is already a member called ' + twin.name + '.');
       if (q.last && (!isDate(q.last) || q.last > env.today)) fail('The last grading day is not right.');
       if (q.before !== '' && q.before != null && !(+q.before >= 0 && +q.before < 100000)) fail('Keiko before the app must be a number.');
+      if (q.bonus0 && !(+q.bonus0 >= 0 && +q.bonus0 < 100000)) fail('Bonus Keiko before the app must be a number.');
       if (GRADES.indexOf(q.grade) < 0) fail('Please choose a grade.');
       if (m && q.active === false && yes(m.admin)) lastAdmin(db, m);
       [['aikikai', 'Aikikai Membership No.'], ['yuk', 'Yukyusha No.']].forEach(function (x) {
@@ -442,7 +456,7 @@ var Keiko = (function () {
       var isNew = !m; if (isNew) { m = { id: db.nextId(), admin: 'No', pin: '' }; }
       if (!isNew && m.name !== name) db.schedule.forEach(function (s) { if (key(s.sensei) === key(m.name)) { s.sensei = name; s._d = true; } });
       m.name = name; m.grade = q.grade; m.last = q.last || ''; m.before = q.before === '' || q.before == null ? '' : Math.round(+q.before); m.active = q.active === false ? 'No' : 'Yes';
-      if (q.aikikai != null) m.aikikai = clip(q.aikikai, 40); if (q.yuk != null) m.yuk = clip(q.yuk, 40);
+      if (q.aikikai != null) m.aikikai = clip(q.aikikai, 40); if (q.yuk != null) m.yuk = clip(q.yuk, 40); if (q.bonus0 != null) m.bonus0 = q.bonus0 === '' ? '' : Math.round(+q.bonus0);
       put(db, 'members', m); tag(db, m, q.tag);
       if (q.pin) newPin(db, env, m, String(q.pin), true);
       if (!active(m)) dropPhones(db, m.id);
@@ -620,7 +634,7 @@ var Keiko = (function () {
       if (!out.teachers) out.teachers = live.filter(function (m) { return m.tag !== 'Member'; }).map(function (m) { return { id: m.id, n: sname(db, m.id), sub: m.tag === 'Substitute' }; });
     }
     if (admin) {
-      out.all = db.members.map(function (m) { return { id: m.id, name: m.name, grade: m.grade, tag: m.tag, admin: yes(m.admin), active: active(m), last: m.last, before: m.before == null ? '' : m.before, pin: m.pin || '', aikikai: m.aikikai || '', yuk: m.yuk || '' }; }).sort(function (a, b) { return (b.active - a.active) || (a.name < b.name ? -1 : 1); });
+      out.all = db.members.map(function (m) { return { id: m.id, name: m.name, grade: m.grade, tag: m.tag, admin: yes(m.admin), active: active(m), last: m.last, before: m.before == null ? '' : m.before, bonus0: m.bonus0 == null ? '' : m.bonus0, pin: m.pin || '', aikikai: m.aikikai || '', yuk: m.yuk || '' }; }).sort(function (a, b) { return (b.active - a.active) || (a.name < b.name ? -1 : 1); });
       out.schedule = DAYS.slice(1).concat(DAYS[0]).map(function (x) { var r = by(db.schedule, 'day', x) || {}, m = r.sensei && byName(db, r.sensei); return { day: x, sid: m ? m.id : '', miss: !m && r.sensei && r.sensei !== 'No practice' ? String(r.sensei) : '', from: r.from || '', to: r.to || '' }; });
     }
     return out;
