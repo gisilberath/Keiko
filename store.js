@@ -171,7 +171,7 @@ function guess(s, op, d) {
   if (op === 'seen') s.notices.forEach((n) => { n.seen = true; });
   const c = (op === 'confirm' || op === 'lateName' || op === 'myCount') && s.confirm.find((x) => x.key === d.key);
   if (op === 'confirm' && c) {
-    const on = {}; d.list.forEach((x) => { on[x.id] = x.n || 1; });
+    const on = {}; d.list.forEach((x) => { on[x.id] = x.n || 1; if (x.which) [c.sent, c.tagged, c.extra].forEach((l) => l.forEach((r) => { if (r.id === x.id) r.w = x.which; })); });
     [c.sent, c.tagged, c.extra].forEach((l) => l.forEach((r) => { if (on[r.id]) { r.on = true; r.k = on[r.id]; delete on[r.id]; } else if (d.part !== 'match') r.on = false; }));
     if (d.part !== 'match') c.extra = c.extra.filter((r) => r.on);
     Object.keys(on).forEach((id) => c.extra.push({ id, n: name(id), guest: !s.members.some((m) => m.id === id), on: true, k: on[id] }));

@@ -1,7 +1,7 @@
 // Keeps a copy of the app on the phone, so it opens without internet.
 // With internet it gets the newest files at every opening. "Update now" does the same while the app is open.
 // Keiko records are not kept here: they are sent to and read from the Google Sheet as before.
-const VERSION = '24'; // change this to send an urgent fix to every phone at its next opening
+const VERSION = '25'; // change this to send an urgent fix to every phone at its next opening
 const CACHE = 'fudoshin-keiko';
 const FILES = ['./', 'index.html', 'style.css', 'config.js', 'app.js', 'store.js', 'core.js', 'demo.js', 'manifest.webmanifest', 'files/preact.js', 'files/logo.png', 'files/osensei.jpg', 'files/logo-small.png', 'files/aikido.svg', 'files/fudoshin.svg', 'files/icon-180.png', 'files/icon-192.png', 'files/zen-latin-400.woff2', 'files/zen-latin-700.woff2', 'files/zen-latin-900.woff2', 'files/zen-latin-ext-400.woff2', 'files/zen-latin-ext-700.woff2', 'files/zen-latin-ext-900.woff2'];
 const fixed = (f) => /\.(woff2|png|svg)$/.test(f), full = (f) => new URL(f, self.location).href;
