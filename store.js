@@ -163,7 +163,7 @@ export async function logout(forget) {
 function guess(s, op, d) {
   if (!s || !s.mine) return;
   const nm = (id) => [...s.members, ...s.guests].find((x) => x.id === id), name = (id) => { const x = nm(id); return x ? x.n || x.name : ''; };
-  if (op === 'submit') { const day = s.days.find((x) => x.date === d.date); if (day) day.sent = true; if (!d.late && !s.mine.log.some((l) => l.d === d.date)) s.mine.log.unshift({ d: d.date, s: d.taught ? 'You taught' : d.shown || '', t: 'phone' }); s.mine.log.sort((a, b) => (a.d < b.d ? 1 : -1)); }
+  if (op === 'submit') { const day = s.days.find((x) => x.date === d.date && !!x.ev === !!d.ev); if (day) day.sent = true; if (!d.late && !s.mine.log.some((l) => l.d === d.date)) s.mine.log.unshift({ d: d.date, s: d.taught ? 'You taught' : d.shown || '', t: 'phone' }); s.mine.log.sort((a, b) => (a.d < b.d ? 1 : -1)); }
   if (op === 'addGuest' && !s.guests.some((g) => g.id === d.id)) s.guests.push({ ...d, a: !!d.aikikai, y: !!d.yuk, days: [] });
   if (op === 'addGuestSensei' && !s.gsensei.some((g) => g.id === d.id)) s.gsensei.push({ ...d, a: !!d.aikikai, y: !!d.yuk, days: [] });
   if (op === 'addExtra' && !s.mine.extras.some((x) => x.id === d.id)) { s.mine.extras.unshift({ id: d.id, d: d.date, w: d.where, dojo: d.dojo, s: d.sensei, note: d.notes, who: (d.who || []).map(name) }); s.mine.xn = (s.mine.xn || 0) + 1; s.mine.extras.sort((a, b) => (a.d < b.d ? 1 : -1)); const m = s.mine.months.find((x) => x.m === d.date.slice(0, 7)); if (m) m[d.where === 'Our dojo' ? 'b' : 'x']++; }
