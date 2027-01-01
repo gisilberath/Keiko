@@ -166,7 +166,7 @@ function guess(s, op, d) {
   if (op === 'submit') { const day = s.days.find((x) => x.date === d.date && !!x.ev === !!d.ev); if (day) day.sent = true; if (!d.late && !s.mine.log.some((l) => l.d === d.date)) s.mine.log.unshift({ d: d.date, s: d.taught ? 'You taught' : d.shown || '', t: 'phone' }); s.mine.log.sort((a, b) => (a.d < b.d ? 1 : -1)); }
   if (op === 'addGuest' && !s.guests.some((g) => g.id === d.id)) s.guests.push({ ...d, a: !!d.aikikai, y: !!d.yuk, days: [] });
   if (op === 'addGuestSensei' && !s.gsensei.some((g) => g.id === d.id)) s.gsensei.push({ ...d, a: !!d.aikikai, y: !!d.yuk, days: [] });
-  if (op === 'addExtra' && !s.mine.extras.some((x) => x.id === d.id)) { s.mine.extras.unshift({ id: d.id, d: d.date, w: d.where, dojo: d.dojo, s: d.sensei, note: d.notes, who: (d.who || []).map(name) }); s.mine.xn = (s.mine.xn || 0) + 1; s.mine.extras.sort((a, b) => (a.d < b.d ? 1 : -1)); const m = s.mine.months.find((x) => x.m === d.date.slice(0, 7)); if (m) m[d.where === 'Our dojo' ? 'b' : 'x']++; }
+  if (op === 'addExtra' && !s.mine.extras.some((x) => x.id === d.id)) { s.mine.extras.unshift({ id: d.id, d: d.date, w: d.where, dojo: d.dojo, s: d.sensei, note: d.notes, from: d.from || '', to: d.to || '', who: (d.who || []).map(name) }); s.mine.xn = (s.mine.xn || 0) + 1; s.mine.extras.sort((a, b) => (a.d < b.d ? 1 : -1)); const m = s.mine.months.find((x) => x.m === d.date.slice(0, 7)); if (m) m[d.where === 'Our dojo' ? 'b' : 'x']++; }
   if (op === 'shareExtra') s.mine.share = d.on;
   if (op === 'seen') s.notices.forEach((n) => { n.seen = true; });
   const c = (op === 'confirm' || op === 'lateName' || op === 'myCount') && s.confirm.find((x) => x.key === d.key);
