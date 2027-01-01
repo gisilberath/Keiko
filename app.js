@@ -69,7 +69,7 @@ const Nav = () => {
 };
 // ---------- announcements
 // Each item has a mark that changes when the item changes, so a changed date or text counts as new again.
-const marks = (b) => [...b.posts.map((p) => 'p' + p.id + p.title + p.text + p.until), ...b.special.map((s) => 's' + s.group + s.name + s.days.map((d) => d.date + d.sensei + d.keiko + d.regular).join()), ...b.off.map((d) => 'o' + d)];
+const marks = (b) => [...b.posts.map((p) => 'p' + p.id + p.title + p.text + p.until), ...b.special.map((s) => 's' + s.group + s.name + s.days.map((d) => d.date + d.sensei + d.keiko + d.regular).join()), ...b.off.map((d) => 'o' + d), ...(b.taught || []).map((x) => 't' + x.date + x.who + x.instead)];
 const unseen = () => { const b = st().board, old = D.pref.get('seen:' + me().id, []); return marks(b).filter((x) => !old.includes(x)).length; };
 // Log a Keiko says it at the top only when it matters today: no Fudoshin Keiko.
 function NewsLine() {
@@ -81,17 +81,19 @@ function News() {
   const b = st().board, who = sensei() ? me().shown : role(), [old] = useState(() => D.pref.get('seen:' + me().id, [])), [sure, setSure] = useState('');
   useEffect(() => { D.pref.set('seen:' + me().id, marks(b)); });
   const fresh = (i) => (old.includes(marks(b)[i]) ? '' : html`<${Tag}>New<//>`), del = async (id) => { if (sure !== id) return setSure(id); if (await ask('removeNews', { id })) toast('Announcement deleted'); };
-  const nP = b.posts.length, nS = b.special.length;
+  const nP = b.posts.length, nS = b.special.length, T = b.taught || [], nT = nP + nS + b.off.length;
   return html`<${Screen} head=${html`<${Head} t="Announcements" s=${who}/>`} foot=${staff() && html`<${Btn} on=${() => go('post')}>Post an announcement<//>`}>
     ${b.off.length > 0 && html`<section class="card sec"><h2>No Fudoshin Keiko</h2>${b.off.map((d, i) => html`<div class="sp" key=${d}><span class="b">${long(d)}</span>${fresh(nP + nS + i)}</div>`)}</section>`}
+    ${T.length > 0 && html`<section class="card sec"><h2>Who is teaching</h2>${T.map((x, i) => html`<div key=${x.date}><div class="sp"><span class="b">${long(x.date)}</span>${fresh(nT + i)}</div><p class="s">${x.who} is teaching for ${x.instead}.</p></div>`)}</section>`}
     ${b.posts.map((p, i) => html`<section class="card sec" key=${p.id}><div class="sp"><h2>${p.title}</h2>${p.edit ? '' : fresh(i)}</div>${p.text && html`<p style="white-space:pre-line">${p.text}</p>`}<p class="s">${p.by}, ${short(p.at)}${p.until ? '. Shows until ' + short(p.until) : ''}</p>${(p.edit || p.remove) && html`<div class="sp">${p.edit ? html`<button type="button" class="lnk" onClick=${() => go('post', { id: p.id })}>Edit</button>` : html`<span/>`}<button type="button" class="lnk red" onClick=${() => del(p.id)}>${sure === p.id ? 'Tap again to delete' : 'Delete'}</button></div>`}</section>`)}
     ${b.special.map((s, i) => html`<section class="card sec" key=${s.group}><div class="sp"><div><p class="s">${s.kind === 'Practice' ? 'Special practice' : s.kind}</p><h2>${s.name}</h2></div>${fresh(nP + i)}</div><p class="s">${s.place}${s.kind === 'Practice' && hours(s) ? ', ' + hours(s) : ''}</p>${s.days.map((d) => html`<div key=${d.date}><p class="b">${long(d.date)}</p><p class="s">${d.sensei}${d.keiko ? '. ' + d.keiko : ''}</p>${d.regular && html`<p class="s" style="font-weight:700">${d.regular === 'on' ? 'The Fudoshin Keiko goes on too.' : 'No Fudoshin Keiko that day.'}</p>`}</div>`)}</section>`)}
-    ${!b.off.length && !nP && !nS && html`<${Empty}>Nothing to announce right now.<//>`}<//>`;
+    ${!b.off.length && !T.length && !nP && !nS && html`<${Empty}>Nothing to announce right now.<//>`}<//>`;
 }
 function Post({ id }) {
   const old = id && st().board.posts.find((p) => p.id === id), [nid] = useState(id || newId()), [v, set] = useState(old ? { title: old.title, text: old.text, until: old.until } : { title: '', text: '', until: '' }), p = (k) => (x) => set({ ...v, [k]: x }), ok = v.title.trim();
   const save = async () => { if (await ask('saveNews', { id: nid, ...v })) { toast(old ? 'Announcement saved' : 'Announcement posted'); back(); } };
   return html`<${Screen} head=${html`<${Head} t=${old ? 'Change an announcement' : 'Post an announcement'} s=${sensei() ? me().shown : role()}><${Back}/><//>`} foot=${html`<p class="s mid">Every member can read it.</p><${Btn} off=${!ok} on=${save}>${ok ? (old ? 'Save changes' : 'Post') : 'Enter a title first'}<//>`}>
+    <p class="amb">No need to post cancelled Keiko, a change of sensei, seminars, events or special practice days. They are added automatically.</p>
     <${Field} l="Title" v=${v.title} set=${p('title')} ph="Example: Bring your bokken"/>
     <div class="f"><label for="nt">Message (optional)</label><textarea id="nt" class="in" style="min-height:120px" maxlength="1000" value=${v.text} onInput=${(e) => p('text')(e.target.value)}></textarea></div>
     <${Field} l="Last day to show (optional)" type="date" min=${today()} v=${v.until} set=${p('until')}/><//>`;
@@ -102,7 +104,7 @@ const Empty = ({ children }) => html`<p class="card s">${children}</p>`;
 const Sheet = ({ close, children }) => html`<div class="veil" onClick=${(e) => e.target === e.currentTarget && close()}><div class="pop" role="dialog" aria-modal="true">${children}</div></div>`;
 
 // the number of the app that is really running on this phone: raise it with every update
-const APP_VERSION = 27;
+const APP_VERSION = 28;
 // ---------- updates: the phone gets the newest files at every opening (sw.js), or now when asked
 const born = Date.now();
 const askWorker = () => new Promise((ok) => {
@@ -330,14 +332,17 @@ function Extra({ close, saved, at, away }) { // away: opened from a day with no 
   <section class="card"><${ShareExtra}/></section></main><div class="foot"><p class="s mid">No sensei confirms this. It does not add to your Fudoshin count.</p><${Btn} off=${!v.date || v.date > t} on=${save}>Save extra Keiko<//><${Btn} two on=${close}>Back<//></div>`;
 }
 function Late({ d, close }) {
-  const mid = me().id, on = d.list.some((x) => x.id === mid), [add, set] = useState(on ? [] : [mid]), [q, setQ] = useState(''), [sent, setSent] = useState(null), until = short(addDays(d.date, 7));
+  const mid = me().id, on = d.list.some((x) => x.id === mid), [add, set] = useState(on ? [] : [mid]), [q, setQ] = useState(''), [sent, setSent] = useState(null), [adding, setAdding] = useState(false), until = short(addDays(d.date, 7));
   const guest = st().gsensei.some((g) => (d.by || '').includes(g.name)) || /Various/.test(d.by), who = guest ? d.boss : d.by, P = st().members.filter((m) => !d.list.some((x) => x.id === m.id) && (m.t || m.n) !== d.by && low(m.n).includes(low(q))).sort((a, b) => (b.id === mid) - (a.id === mid));
   const send = () => { queue('submit', { id: newId(), date: d.date, ev: d.ev, who: add, late: true, made: today() }, 'Your late list for ' + short(d.date)); setSent(add); };
   if (sent) return html`<${Screen} head=${html`<${Head} t=${sent.length ? 'Sent' : 'List checked'} s=${role()}/>`} foot=${html`<${Btn} on=${() => tab('records')}>See my records<//><${Btn} two on=${close}>Log a different day<//>`}><section class="card"><p class="b">${long(d.date)}</p><p>${d.by}</p><p class="s" style="margin-top:6px">${sent.length ? 'Missing: ' + sent.map((x) => (x === mid ? 'you' : pname(x))).join(', ') + '. ' + who + ' decides if the list changes.' : 'You agreed with the list. Nothing changes in the record.'}</p></section><//>`;
-  return html`<${Screen} head=${html`<${Head} t=${short(d.date)} s=${role()}><${HB} on=${close}>Back<//><//>`} foot=${html`<p class="s mid">${add.length ? who + ' is asked when 2 members send the same name, and decides.' : 'You can send this only once.'}</p><${Btn} on=${send}>${add.length ? 'Send ' + add.length + ' missing ' + (add.length === 1 ? 'name' : 'names') : 'Yes, this list is right'}<//>`}>
+  const flip = (id) => set(add.includes(id) ? add.filter((x) => x !== id) : [...add, id]), seen = add.filter((id) => !member(id));
+  const why = !add.length ? 'You can send this only once.' : !add.includes(mid) ? who + ' is asked when 2 members send the same name, and decides.' : add.length === 1 ? who + ' is told right away, and decides.' : who + ' is told about you right away. Other names need 2 members.';
+  if (adding) return html`<${GuestForm} close=${() => setAdding(false)} use=${(id) => { setAdding(false); if (d.list.some((x) => x.id === id)) return toast(pname(id) + ' is already on the list'); if (!add.includes(id)) set([...add, id]); }}/>`;
+  return html`<${Screen} head=${html`<${Head} t=${short(d.date)} s=${role()}><${HB} on=${close}>Back<//><//>`} foot=${html`<p class="s mid">${why}</p><${Btn} on=${send}>${add.length ? 'Send ' + add.length + ' missing ' + (add.length === 1 ? 'name' : 'names') : 'Yes, this list is right'}<//>`}>
     <p>${who} has confirmed this Keiko. You can check the list until ${until}.</p><p class=${on ? 'grn' : 'amb'}>${on ? 'You are on this list' : 'You are not on this list'}</p>
     <section class="sec"><h2>Who attended (${d.list.length})</h2><div class="list">${d.list.map((m) => html`<div class="row" style="min-height:46px"><span class="g b">${m.n}</span><span class="s">${m.id === mid ? 'You' : m.g}</span></div>`)}</div></section>
-    <section class="sec"><h2>Is anyone missing?</h2>${P.length > 8 || q ? html`<${Find} q=${q} set=${setQ}/>` : ''}<div class="g2">${P.map((m) => html`<${Pick} key=${m.id} on=${add.includes(m.id)} pick=${() => set(add.includes(m.id) ? add.filter((x) => x !== m.id) : [...add, m.id])}>${m.id === mid ? 'Me' : m.n}<//>`)}</div></section><//>`;
+    <section class="sec"><h2>Is anyone missing?</h2>${P.length > 8 || q ? html`<${Find} q=${q} set=${setQ}/>` : ''}<div class="g2">${P.map((m) => html`<${Pick} key=${m.id} on=${add.includes(m.id)} pick=${() => flip(m.id)}>${m.id === mid ? 'Me' : m.n}<//>`)}${seen.map((id) => html`<${Pick} key=${id} on pick=${() => flip(id)}>${pname(id)}<//>`)}${d.guestsOk && html`<${Pick} key="g" pick=${() => setAdding(true)}>Add a missing guest<//>`}</div></section><//>`;
 }
 
 // ---------- my records
@@ -524,9 +529,9 @@ function LateNames({ key2 }) {
   const S = said[c.key] || {}, say = (l, add) => { said[c.key] = { ...S, [l.id]: { ...l, add } }; queue('lateName', { date: c.date, key: c.key, id: l.id, add }, 'Late name for ' + short(c.date)); re((x) => x + 1); }, open = c.late.filter((l) => !l.said && !S[l.id]), n = [...c.sent, ...c.tagged, ...c.extra].filter((r) => r.on).length;
   const [edit, setEdit] = useState({});
   return html`<${Screen} head=${html`<${Head} t="Late lists" s=${sensei() ? me().shown : role()}><${Back}/><//>`}><div><h2>${short(c.date)}</h2><p class="s">${plural(n, 'member')} confirmed. ${plural(c.lateN, 'late list')} came in after that.</p></div>
-    ${[...open, ...Object.values(S).filter((l) => edit[l.id])].map((l) => html`<section class="card sec"><div><p class="b" style="font-size:18px">${l.n}</p><p class="s">Named by ${listing(l.by)}</p></div><div class="two"><${Btn} two on=${() => { say(l, false); setEdit({}); }}>Leave off<//><${Btn} on=${() => { say(l, true); setEdit({}); }}>Add to the list<//></div></section>`)}
-    ${Object.values(S).filter((l) => !edit[l.id]).map((l) => html`<section class="card sec"><p class="b">${l.n} ${l.add ? 'is on the list' : 'stays off the list'}</p><p class="s">${l.add ? first(l.n) + ' sees the change when they open the app.' : 'Nothing changes in the record.'}</p><${Btn} two on=${() => setEdit({ [l.id]: 1 })}>Change my decision<//></section>`)}
-    <p class="s">You are asked only when 2 or more members send the same name. The list does not change unless you add the name.</p><p class="s">Late lists for this Keiko close after ${short(addDays(c.date, 7))}.</p><//>`;
+    ${[...open, ...Object.values(S).filter((l) => edit[l.id])].map((l) => html`<section class="card sec"><div><p class="b" style="font-size:18px">${l.n}</p><p class="s">${l.self ? 'Says they were there' + (l.by.length > 1 ? '. Also named by ' + listing(l.by.filter((n) => n !== l.n)) : '') : 'Named by ' + listing(l.by)}</p></div><div class="two"><${Btn} two on=${() => { say(l, false); setEdit({}); }}>Leave off<//><${Btn} on=${() => { say(l, true); setEdit({}); }}>Add to the list<//></div></section>`)}
+    ${Object.values(S).filter((l) => !edit[l.id]).map((l) => html`<section class="card sec"><p class="b">${l.n} ${l.add ? 'is on the list' : 'stays off the list'}</p><p class="s">${!l.add ? 'Nothing changes in the record.' : l.guest ? 'Added to the record of that Keiko.' : first(l.n) + ' sees the change when they open the app.'}</p><${Btn} two on=${() => setEdit({ [l.id]: 1 })}>Change my decision<//></section>`)}
+    <p class="s">You are asked when a member says they are missing, or 2 members send the same name. The list does not change unless you add the name.</p><p class="s">Late lists for this Keiko close after ${short(addDays(c.date, 7))}.</p><//>`;
 }
 
 // ---------- upcoming Keiko and special days
