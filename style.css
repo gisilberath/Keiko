@@ -137,3 +137,6 @@ main,.foot{--mut:#C3C8C4;text-shadow:0 1px 3px rgba(0,0,0,.55)}
 .slots button[aria-pressed="true"]{background:var(--btn);border-color:var(--btn);color:#131514}
 .slots button.no{border-style:dashed}
 .slots button.yes{border-color:var(--acc);color:var(--acc)}
+.newsline{width:100%}
+.newsline.fresh{border:1.5px solid var(--acc)}
+.nav button{justify-content:flex-start;padding-top:10px;text-align:center;line-height:1.15}

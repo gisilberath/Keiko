@@ -24,6 +24,7 @@ var Keiko = (function () {
     notices: ['Notices', [['Date', 'at', 't'], ['For', 'name', 't'], ['Label', 'label', 't'], ['Title', 'title', 't'], ['Text', 'text', 't'], ['Seen', 'seen', 't'], ['Person ID', 'pid', 't'], ['ID', 'id', 't']]],
     logins: ['System logins', [['Person ID', 'pid', 't'], ['Salt', 'salt', 't'], ['Code', 'hash', 't'], ['Must change', 'fresh', 't'], ['Wrong tries', 'fails', 'n'], ['Wait until', 'until', 'n']]],
     settings: ['Settings', [['Setting', 'name', 't'], ['Value', 'value', 't']], 'new'],
+    news: ['Announcements', [['Posted', 'at', 't'], ['Posted by', 'byName', 't'], ['Title', 'title', 't'], ['Message', 'text', 't'], ['Last day to show', 'until', 'd'], ['Status', 'status', 't'], ['Posted by ID', 'by', 't'], ['ID', 'id', 't']], 'new'],
     sessions: ['System phones', [['Code', 'hash', 't'], ['Person ID', 'pid', 't'], ['Last used', 'used', 'd']]]
   };
 
@@ -474,6 +475,20 @@ var Keiko = (function () {
         g[k] = clip(q[k], 300);
       }); g._d = true;
     },
+    // announcements: senseis and admins post; each changes their own, and an admin can remove any
+    saveNews: function (db, me, q, env) {
+      staff(me); var title = clip(q.title, 80), text = String(q.text == null ? '' : q.text).replace(/[\u0000-\u0009\u000b-\u001f\u007f]+/g, ' ').trim().slice(0, 1000), until = q.until || '', n = by(db.news, 'id', String(q.id));
+      if (!title) fail('Please enter a title.');
+      if (until && (!isDate(until) || until < env.today)) fail('The last day to show has already passed.');
+      if (n && n.by !== me.id) fail('Only the person who posted this can change it.');
+      n = n || { id: clip(q.id, 40) || env.rnd(12), by: me.id, byName: me.name, at: env.stamp };
+      n.title = title; n.text = text; n.until = until; n.status = 'On'; put(db, 'news', n);
+    },
+    removeNews: function (db, me, q) {
+      staff(me); var n = by(db.news, 'id', String(q.id)); if (!n) return;
+      if (n.by !== me.id && !yes(me.admin)) fail('Only the person who posted this and the dojo admin can delete it.');
+      n.status = 'Removed'; n._d = true;
+    },
     promote: function (db, me, q, env) {
       staff(me); if (!isDate(q.date) || q.date > env.today) fail('Please pick a grading day that is not in the future.');
       var todo = (q.list || []).map(function (x) { return person(db, x); }).filter(function (m) { return m && active(m); }); if (!todo.length) fail('Pick a member first.');
@@ -668,6 +683,7 @@ var Keiko = (function () {
       out.days.push(f);
     }
     out.mine = record(db, me, today);
+    out.board = board(db, me, today);
     out.notices = db.notices.filter(function (n) { return n.pid === me.id; }).sort(function (a, b) { return a.at < b.at ? 1 : -1; }).slice(0, 30).map(function (n) { return { id: n.id, label: n.label, title: n.title, text: n.text, at: n.at, seen: n.seen === 'Yes' }; });
     // Keiko this person can confirm
     out.confirm = [];
@@ -702,6 +718,19 @@ var Keiko = (function () {
       out.schedule = DAYS.slice(1).concat(DAYS[0]).map(function (x) { var r = by(db.schedule, 'day', x) || {}, m = r.sensei && byName(db, r.sensei); return { day: x, sid: m ? m.id : '', miss: !m && r.sensei && r.sensei !== 'No practice' ? String(r.sensei) : '', from: r.from || '', to: r.to || '' }; });
     }
     return out;
+  }
+  // What the Announcements screen shows: posts, then special days and cancelled Fudoshin Keiko by themselves. Past ones drop off.
+  function board(db, me, today) {
+    var posts = db.news.filter(function (n) { return n.status !== 'Removed' && (!n.until || n.until >= today); }).sort(function (a, b) { return a.at < b.at ? 1 : -1; }).slice(0, 30)
+      .map(function (n) { var p = person(db, n.by); return { id: n.id, title: n.title, text: n.text, until: n.until || '', at: String(n.at).slice(0, 10), by: p ? sname(db, p.id) : n.byName, edit: n.by === me.id && (me.tag === 'Sensei' || yes(me.admin)), remove: n.by === me.id || yes(me.admin) }; });
+    var groups = {};
+    db.special.forEach(function (s) { if (s.status !== 'Cancelled' && s.date >= today) (groups[s.group] = groups[s.group] || []).push(s); });
+    var special = Object.keys(groups).map(function (g) {
+      var r = groups[g].sort(function (a, b) { return a.date < b.date ? -1 : 1; }), f = r[0];
+      return { group: g, kind: f.kind, name: f.name, place: f.place, from: f.from, to: f.to, days: r.map(function (x) { return { date: x.date, sensei: x.sid === VARIOUS ? x.names || 'Various Sensei' : sname(db, x.sid), keiko: x.kind === 'Practice' ? '' : timesOf(x).join(', ') || (+x.held || 1) + ' Keiko', regular: x.kind !== 'Practice' && weekly(db, x.date) ? (both(x) ? 'on' : 'off') : '' }; }) };
+    }).sort(function (a, b) { return a.days[0].date < b.days[0].date ? -1 : 1; });
+    var off = db.keiko.filter(function (k) { return k.status === 'No practice' && k.date >= today && String(k.key).length === 10; }).map(function (k) { return k.date; }).sort();
+    return { posts: posts, special: special, off: off };
   }
   function sheet(db, s, me, today) { // the list a sensei confirms
     var tags = {}, sent = [], ids = {}, skip = function (id) { return s.teachers.indexOf(id) >= 0; }, by1 = {}, isDone = done(s), part = !!s.row && s.row.status === 'Partly confirmed';

@@ -9,7 +9,7 @@ const HOME = 'Fudoshin Dojo', VARIOUS = 'VARIOUS';
 const wd = (d) => new Date(d + 'T00:00:00Z').getUTCDay(), dm = (d) => +d.slice(8, 10) + ' ' + MON[+d.slice(5, 7) - 1], short = (d) => DAY[wd(d)] + ' ' + dm(d), dmy = (d) => dm(d) + ' ' + d.slice(0, 4), long = (d) => DAY[wd(d)] + ' ' + dmy(d);
 const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's'), first = (n) => n.split(' ')[0], low = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const listing = (a) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]);
-const I = { plus: 'M12 5v14M5 12h14', tick: 'M5 12.5l4.5 4.5L19 7.5', bars: 'M5 19V10M12 19V5M19 19v-6', flag: 'M5 21V4h13l-2.5 4.5L18 13H5', find: 'M20 20l-4.5-4.5M17 10.5a6.5 6.5 0 1 1-13 0a6.5 6.5 0 0 1 13 0z', lock: 'M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6z', phone: 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2', clock: 'M12 7v5l3 2M21 12a9 9 0 1 1-18 0a9 9 0 0 1 18 0z', del: 'M9 6h11v12H9l-6-6zM12 10l4 4M16 10l-4 4', cross: 'M6 6l12 12M18 6L6 18' };
+const I = { news: 'M4 10v4h3l8 4V6l-8 4H4zM18.5 9.5a4 4 0 0 1 0 5', plus: 'M12 5v14M5 12h14', tick: 'M5 12.5l4.5 4.5L19 7.5', bars: 'M5 19V10M12 19V5M19 19v-6', flag: 'M5 21V4h13l-2.5 4.5L18 13H5', find: 'M20 20l-4.5-4.5M17 10.5a6.5 6.5 0 1 1-13 0a6.5 6.5 0 0 1 13 0z', lock: 'M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6z', phone: 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2', clock: 'M12 7v5l3 2M21 12a9 9 0 1 1-18 0a9 9 0 0 1 18 0z', del: 'M9 6h11v12H9l-6-6zM12 10l4 4M16 10l-4 4', cross: 'M6 6l12 12M18 6L6 18' };
 const Icon = ({ d, s = 20, w = 2.4 }) => html`<svg aria-hidden="true" width=${s} height=${s} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width=${w} stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d=${d}/></svg>`;
 
 // ---------- where we are in the app
@@ -64,15 +64,45 @@ const Tag = ({ c = '', i, children }) => html`<span class=${'tag ' + c}>${i && h
 const Nav = () => {
   const s = st(), t = today(), n = (s.issues || []).filter((x) => x.stale || !x.decided).length;
   const conf = sensei() || (teacher() && (s.confirm.some((c) => !c.asAdmin) || s.days.some((d) => d.date >= t && d.expected === me().id)));
-  const T = [['log', 'Log a Keiko', I.plus], ['records', 'My records', I.bars], conf && ['confirm', 'Confirm', I.tick, waitingList().length], admin() && ['issues', 'Issues', I.flag, n]].filter(Boolean);
+  const T = [['log', 'Log a Keiko', I.plus], s.board && ['news', 'News', I.news, nav.tab === 'news' ? 0 : unseen()], ['records', 'My records', I.bars], conf && ['confirm', 'Confirm', I.tick, waitingList().length], admin() && ['issues', 'Issues', I.flag, n]].filter(Boolean);
   return html`<nav class="nav" aria-label="Main">${T.map(([k, l, i, b]) => html`<button type="button" key=${k} aria-current=${nav.tab === k ? 'page' : undefined} onClick=${() => { if (k === 'log' && drafts.log && /^(saved|late)$/.test(drafts.log.view)) { drafts.log.view = ''; drafts.log.day = ''; } tab(k); }}><span class="ic"><${Icon} d=${i} s=${24} w=${2}/>${b ? html`<span class="badge">${b}</span>` : ''}</span>${l}</button>`)}</nav>`;
 };
-const Screen = ({ head, foot, children }) => html`${head}<main key="m">${nav.tab === 'log' && !nav.stack.length && html`<${AddHome}/>`}${children}</main>${foot && html`<div class="foot">${foot}</div>`}<${Nav}/>`;
+// ---------- announcements
+// Each item has a mark that changes when the item changes, so a changed date or text counts as new again.
+const marks = (b) => [...b.posts.map((p) => 'p' + p.id + p.title + p.text + p.until), ...b.special.map((s) => 's' + s.group + s.name + s.days.map((d) => d.date + d.sensei + d.keiko + d.regular).join()), ...b.off.map((d) => 'o' + d)];
+const unseen = () => { const b = st().board, old = D.pref.get('seen:' + me().id, []); return marks(b).filter((x) => !old.includes(x)).length; };
+// Log a Keiko says it at the top only when it matters today: no Fudoshin Keiko.
+function NewsLine() {
+  const b = st().board, t = today(); if (!b) return '';
+  const off = b.off.includes(t) || b.special.some((s) => s.days.some((d) => d.date === t && d.regular === 'off'));
+  return off ? html`<button type="button" class="line sp newsline fresh" style="text-align:left" onClick=${() => tab('news')}><span class="b" style="color:var(--tagf,inherit)">No Fudoshin Keiko today</span><span class="b" style="color:var(--acc)">See</span></button>` : '';
+}
+function News() {
+  const b = st().board, who = sensei() ? me().shown : role(), [old] = useState(() => D.pref.get('seen:' + me().id, [])), [sure, setSure] = useState('');
+  useEffect(() => { D.pref.set('seen:' + me().id, marks(b)); });
+  const fresh = (i) => (old.includes(marks(b)[i]) ? '' : html`<${Tag}>New<//>`), del = async (id) => { if (sure !== id) return setSure(id); if (await ask('removeNews', { id })) toast('Announcement deleted'); };
+  const nP = b.posts.length, nS = b.special.length;
+  return html`<${Screen} head=${html`<${Head} t="Announcements" s=${who}/>`} foot=${staff() && html`<${Btn} on=${() => go('post')}>Post an announcement<//>`}>
+    ${b.off.length > 0 && html`<section class="card sec"><h2>No Fudoshin Keiko</h2>${b.off.map((d, i) => html`<div class="sp" key=${d}><span class="b">${long(d)}</span>${fresh(nP + nS + i)}</div>`)}</section>`}
+    ${b.posts.map((p, i) => html`<section class="card sec" key=${p.id}><div class="sp"><h2>${p.title}</h2>${p.edit ? '' : fresh(i)}</div>${p.text && html`<p style="white-space:pre-line">${p.text}</p>`}<p class="s">${p.by}, ${short(p.at)}${p.until ? '. Shows until ' + short(p.until) : ''}</p>${(p.edit || p.remove) && html`<div class="sp">${p.edit ? html`<button type="button" class="lnk" onClick=${() => go('post', { id: p.id })}>Edit</button>` : html`<span/>`}<button type="button" class="lnk red" onClick=${() => del(p.id)}>${sure === p.id ? 'Tap again to delete' : 'Delete'}</button></div>`}</section>`)}
+    ${b.special.map((s, i) => html`<section class="card sec" key=${s.group}><div class="sp"><div><p class="s">${s.kind === 'Practice' ? 'Special practice' : s.kind}</p><h2>${s.name}</h2></div>${fresh(nP + i)}</div><p class="s">${s.place}${s.kind === 'Practice' && hours(s) ? ', ' + hours(s) : ''}</p>${s.days.map((d) => html`<div key=${d.date}><p class="b">${long(d.date)}</p><p class="s">${d.sensei}${d.keiko ? '. ' + d.keiko : ''}</p>${d.regular && html`<p class="s" style="font-weight:700">${d.regular === 'on' ? 'The Fudoshin Keiko goes on too.' : 'No Fudoshin Keiko that day.'}</p>`}</div>`)}</section>`)}
+    ${!b.off.length && !nP && !nS && html`<${Empty}>Nothing to announce right now.<//>`}<//>`;
+}
+function Post({ id }) {
+  const old = id && st().board.posts.find((p) => p.id === id), [nid] = useState(id || newId()), [v, set] = useState(old ? { title: old.title, text: old.text, until: old.until } : { title: '', text: '', until: '' }), p = (k) => (x) => set({ ...v, [k]: x }), ok = v.title.trim();
+  const save = async () => { if (await ask('saveNews', { id: nid, ...v })) { toast(old ? 'Announcement saved' : 'Announcement posted'); back(); } };
+  return html`<${Screen} head=${html`<${Head} t=${old ? 'Change an announcement' : 'Post an announcement'} s=${sensei() ? me().shown : role()}><${Back}/><//>`} foot=${html`<p class="s mid">Every member can read it.</p><${Btn} off=${!ok} on=${save}>${ok ? (old ? 'Save changes' : 'Post') : 'Enter a title first'}<//>`}>
+    <${Field} l="Title" v=${v.title} set=${p('title')} ph="Example: Bring your bokken"/>
+    <div class="f"><label for="nt">Message (optional)</label><textarea id="nt" class="in" style="min-height:120px" maxlength="1000" value=${v.text} onInput=${(e) => p('text')(e.target.value)}></textarea></div>
+    <${Field} l="Last day to show (optional)" type="date" min=${today()} v=${v.until} set=${p('until')}/><//>`;
+}
+
+const Screen = ({ head, foot, children }) => html`${head}<main key="m">${nav.tab === 'log' && !nav.stack.length && html`<${AddHome}/><${NewsLine}/>`}${children}</main>${foot && html`<div class="foot">${foot}</div>`}<${Nav}/>`;
 const Empty = ({ children }) => html`<p class="card s">${children}</p>`;
 const Sheet = ({ close, children }) => html`<div class="veil" onClick=${(e) => e.target === e.currentTarget && close()}><div class="pop" role="dialog" aria-modal="true">${children}</div></div>`;
 
 // the number of the app that is really running on this phone: raise it with every update
-const APP_VERSION = 26;
+const APP_VERSION = 27;
 // ---------- updates: the phone gets the newest files at every opening (sw.js), or now when asked
 const born = Date.now();
 const askWorker = () => new Promise((ok) => {
@@ -609,8 +639,8 @@ function GuestEdit({ id, sen }) {
 }
 
 // ---------- the whole app
-const PAGES = { members: MembersPage, person: PersonPage, candidates: Candidates, promote: Promote, notices: Notices, upcoming: Upcoming, report: Report, special: Special, setup: Setup, member: MemberEdit, guests: GuestsPage, guestEdit: GuestEdit, late: ({ key: k }) => html`<${LateNames} key2=${k}/>`, confirmAdmin: ({ id }) => html`<${ConfirmTab} only=${id}/>` };
-const TABS = { log: LogTab, records: RecordsTab, confirm: ConfirmTab, issues: IssuesTab };
+const PAGES = { post: Post, members: MembersPage, person: PersonPage, candidates: Candidates, promote: Promote, notices: Notices, upcoming: Upcoming, report: Report, special: Special, setup: Setup, member: MemberEdit, guests: GuestsPage, guestEdit: GuestEdit, late: ({ key: k }) => html`<${LateNames} key2=${k}/>`, confirmAdmin: ({ id }) => html`<${ConfirmTab} only=${id}/>` };
+const TABS = { news: News, log: LogTab, records: RecordsTab, confirm: ConfirmTab, issues: IssuesTab };
 function App() {
   const [, re] = useState(0); useEffect(() => { paint = () => re((x) => x + 1); const off = D.onChange(paint); return off; }, []);
   const top = nav.stack[nav.stack.length - 1], prob = store.state && store.problems.filter((p) => p.pid === store.state.me.id)[0];
