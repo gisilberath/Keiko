@@ -72,7 +72,7 @@ const Empty = ({ children }) => html`<p class="card s">${children}</p>`;
 const Sheet = ({ close, children }) => html`<div class="veil" onClick=${(e) => e.target === e.currentTarget && close()}><div class="pop" role="dialog" aria-modal="true">${children}</div></div>`;
 
 // the number of the app that is really running on this phone: raise it with every update
-const APP_VERSION = 23;
+const APP_VERSION = 24;
 // ---------- updates: the phone gets the newest files at every opening (sw.js), or now when asked
 const born = Date.now();
 const askWorker = () => new Promise((ok) => {
@@ -152,13 +152,14 @@ function NewPin() {
 // ---------- guests
 // a guest's grade: the same list as members, plus "Not known" and anything typed before
 const GuestGrade = ({ v, set, off }) => html`<${Select} l="Grade" v=${v || ''} set=${set} off=${off} opts=${[['', 'Not known'], ...GRADES.map((g) => [g, g]), ...(v && !GRADES.includes(v) ? [[v, v]] : [])]}/>`;
+const OrNew = () => html`<div class="or" role="separator"><span>Or add someone new</span></div>`;
 const G0 = { name: '', grade: '', dojo: '', aikikai: '', yuk: '', other: '', event: '' };
 function GuestForm({ use, close, friend }) { // a guest practitioner, from Log or Confirm
   const [v, set] = useState(G0), [old, setOld] = useState(''), p = (k) => (x) => set({ ...v, [k]: x }), past = st().guests.slice().sort((a, b) => (a.name < b.name ? -1 : 1));
   const choose = (id) => { const g = guestOf(id); setOld(id); set(g ? { ...G0, name: g.name, grade: g.grade || '', dojo: g.dojo || '' } : G0); }, ok = v.name.trim();
   const add = () => { const same = old || (past.find((g) => low(g.name) === low(v.name.trim())) || {}).id; if (same) return use(same); const id = 'G' + newId(); queue('addGuest', { ...v, id, name: v.name.trim() }, 'Guest ' + v.name); use(id); };
   return html`<${Head} t=${friend ? 'Friend' : 'Guest practitioner'} s="Fill in what you know. Only the name is needed."/><main>
-    ${past.length > 0 && html`<${Select} l=${friend ? 'Added before?' : 'Been here before?'} v=${old} set=${choose} opts=${[['', friend ? 'Choose a name' : 'Choose a past guest'], ...past.map((g) => [g.id, [g.name, g.grade].filter(Boolean).join(', ')])]}/>`}
+    ${past.length > 0 && html`<${Select} l=${friend ? 'Added before?' : 'Been here before?'} v=${old} set=${choose} opts=${[['', friend ? 'Choose a name' : 'Choose a past guest'], ...past.map((g) => [g.id, [g.name, g.grade].filter(Boolean).join(', ')])]}/><${OrNew}/>`}
     <${Field} l="Name" v=${v.name} set=${p('name')} ph="Full name" off=${!!old}/>
     <div class="two"><${GuestGrade} v=${v.grade} set=${p('grade')} off=${!!old}/><${Field} l="Home dojo or place" v=${v.dojo} set=${p('dojo')} ph="Dojo, city" off=${!!old}/></div>
     ${old ? html`<p class="s">Their details are already on file. ${staff() ? 'You can change them in Guests.' : 'A sensei or the dojo admin can change them.'}</p>` : html`<${Field} l="Aikikai Membership No." v=${v.aikikai} set=${p('aikikai')} ph="If they know it"/><${Field} l="Yukyusha No." v=${v.yuk} set=${p('yuk')} ph="If they know it"/><${Field} l="Other information" v=${v.other} set=${p('other')} ph="Anything else worth keeping"/>`}
@@ -168,7 +169,7 @@ function GuestSensei({ use, close, start }) {
   const g0 = start && gsOf(start), [v, set] = useState(g0 ? { ...G0, ...g0 } : G0), [old, setOld] = useState(g0 ? g0.id : ''), p = (k) => (x) => set({ ...v, [k]: x }), ok = v.name.trim();
   const add = () => { const same = old || (st().gsensei.find((g) => low(g.name) === low(v.name.trim())) || {}).id; if (same) return use(same); const id = 'S' + newId(); queue('addGuestSensei', { id, name: v.name.trim(), grade: v.grade, dojo: v.dojo, event: v.event, other: v.other }, 'Guest sensei ' + v.name); use(id); };
   return html`<${Head} t="Guest sensei" s="Fill in what you know. Only the name is needed."/><main>
-    ${st().gsensei.length > 0 && html`<section class="sec"><h2>Has this guest visited before?</h2><div class="g2">${st().gsensei.map((g) => html`<${Chip} on=${old === g.id} pick=${() => { const off = old === g.id; setOld(off ? '' : g.id); set(off ? G0 : { ...G0, ...g }); }}><b>${g.name}</b><small>${g.grade || g.dojo || 'Guest'}</small><//>`)}</div></section>`}
+    ${st().gsensei.length > 0 && html`<section class="sec"><h2>Pick a past guest</h2><div class="g2">${st().gsensei.map((g) => html`<${Chip} on=${old === g.id} pick=${() => { const off = old === g.id; setOld(off ? '' : g.id); set(off ? G0 : { ...G0, ...g }); }}><b>${g.name}</b><small>${g.grade || g.dojo || 'Guest'}</small><//>`)}</div></section><${OrNew}/>`}
     <${Field} l="Name" v=${v.name} set=${p('name')} ph="Full name" off=${!!old}/>
     <div class="two"><${GuestGrade} v=${v.grade} set=${p('grade')} off=${!!old}/><${Field} l="Home dojo or place" v=${v.dojo} set=${p('dojo')} ph="Dojo, city" off=${!!old}/></div>
     ${!old && html`<${Field} l="Occasion" v=${v.event} set=${p('event')} ph="Example: anniversary seminar"/><div class="f"><label for="gn">Other information</label><textarea id="gn" class="in" placeholder="Teacher, techniques taught, who invited them" value=${v.other} onInput=${(e) => p('other')(e.target.value)}></textarea></div>`}
