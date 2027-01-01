@@ -67,12 +67,12 @@ const Nav = () => {
   const T = [['log', 'Log a Keiko', I.plus], ['records', 'My records', I.bars], conf && ['confirm', 'Confirm', I.tick, waitingList().length], admin() && ['issues', 'Issues', I.flag, n]].filter(Boolean);
   return html`<nav class="nav" aria-label="Main">${T.map(([k, l, i, b]) => html`<button type="button" key=${k} aria-current=${nav.tab === k ? 'page' : undefined} onClick=${() => { if (k === 'log' && drafts.log && /^(saved|late)$/.test(drafts.log.view)) { drafts.log.view = ''; drafts.log.day = ''; } tab(k); }}><span class="ic"><${Icon} d=${i} s=${24} w=${2}/>${b ? html`<span class="badge">${b}</span>` : ''}</span>${l}</button>`)}</nav>`;
 };
-const Screen = ({ head, foot, children }) => html`${head}<main key="m">${children}</main>${foot && html`<div class="foot">${foot}</div>`}<${Nav}/>`;
+const Screen = ({ head, foot, children }) => html`${head}<main key="m">${nav.tab === 'log' && !nav.stack.length && html`<${AddHome}/>`}${children}</main>${foot && html`<div class="foot">${foot}</div>`}<${Nav}/>`;
 const Empty = ({ children }) => html`<p class="card s">${children}</p>`;
 const Sheet = ({ close, children }) => html`<div class="veil" onClick=${(e) => e.target === e.currentTarget && close()}><div class="pop" role="dialog" aria-modal="true">${children}</div></div>`;
 
 // the number of the app that is really running on this phone: raise it with every update
-const APP_VERSION = 21;
+const APP_VERSION = 22;
 // ---------- updates: the phone gets the newest files at every opening (sw.js), or now when asked
 const born = Date.now();
 const askWorker = () => new Promise((ok) => {
@@ -94,6 +94,25 @@ function Pins({ pin, set, word = 'PIN' }) {
   <div class="g3 keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => html`<button type="button" onClick=${() => add(String(n))}>${n}</button>`)}<span></span><button type="button" onClick=${() => add('0')}>0</button><button type="button" aria-label="Delete last digit" style="background:transparent" onClick=${del}><${Icon} d=${I.del} s=${26} w=${2}/></button></div>`;
 }
 const Hero = () => html`<header class="hero"><img class="l" src="files/logo.png" alt="Fudoshin Aikido logo"/><div class="n"><h1>Fudoshin</h1><p>Keiko attendance</p></div><img class="k2" src="files/fudoshin.svg" alt=""/><img class="k1" src="files/aikido.svg" alt="Aikido"/></header>`;
+// ---------- sharing the app, and keeping it on the Home screen
+const APP_URL = 'https://gisilberath.github.io/Keiko/';
+const UA = navigator.userAgent, inChat = /FBAN|FBAV|FB_IAB|FBIOS|Messenger|Instagram|Viber|Line\//.test(UA), ios = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1), phone = ios || /Android/.test(UA);
+const installed = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+let installer = null; // Android's own "Install" window, when the browser offers it
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installer = e; paint(); });
+addEventListener('appinstalled', () => { installer = null; D.pref.set('noinstall', true); paint(); });
+const share = async () => {
+  try { if (navigator.share) return await navigator.share({ title: 'Fudoshin Keiko', url: APP_URL }); await navigator.clipboard.writeText(APP_URL); toast('Link copied'); } catch (e) { if (e.name !== 'AbortError') toast(APP_URL); }
+};
+function AddHome() {
+  if (!phone || installed() || D.pref.get('noinstall', false)) return null;
+  const close = () => { D.pref.set('noinstall', true); paint(); }, install = async () => { const p = installer; installer = null; p.prompt(); await p.userChoice; paint(); };
+  return html`<section class="card sec"><div><h2>Add to your Home screen</h2><p class="s">${inChat ? 'You opened this inside a chat app. Open its menu and choose Open in browser (Chrome or Safari), then add the app from there.'
+    : installer ? 'The app then opens from its own icon.'
+    : ios ? 'In Safari, tap the Share button (a square with an arrow), then Add to Home Screen. Open it from the new icon and log in once more there.'
+    : 'Open the browser menu, then choose Add to Home screen or Install app.'}</p></div>${installer && !inChat && html`<${Btn} on=${install}>Install<//>`}<button type="button" class="lnk" onClick=${close}>Close and keep using the browser</button></section>`;
+}
+
 function Login() {
   const [name, setName] = useState(store.name), [pin, setPin] = useState(''), [err, setErr] = useState(''), [until, setUntil] = useState(D.pref.get('until', 0)), [, tick] = useState(0);
   const mins = Math.ceil((until - Date.now()) / 60000), ready = name.trim() && pin.length === 6;
@@ -104,7 +123,7 @@ function Login() {
     const w = /^wait:(\d+)/.exec(r.code || ''); if (w) { const u = Date.now() + w[1] * 60000; D.pref.set('until', u); setUntil(u); } else setErr(r.error);
   };
   return html`<${Hero}/><main class="login">
-    ${D.DEMO && html`<${Demo}/>`}${store.asked && html`<p class="amb">Please log in again. Your saved Keiko are still on this phone.</p>`}
+    ${D.DEMO && html`<${Demo}/>`}<${AddHome}/>${store.asked && html`<p class="amb">Please log in again. Your saved Keiko are still on this phone.</p>`}
     <div class="f"><label for="nm">Your name</label><input id="nm" class="in" style="height:52px;font-size:18px" value=${name} autocomplete="username" autocapitalize="words" spellcheck="false" placeholder="Full name" onInput=${(e) => setName(e.target.value)}/></div>
     <${Pins} pin=${pin} set=${setPin}/>
     ${mins > 0 ? html`<${Btn} off>Wait ${plural(mins, 'minute')}<//><p class="amb" role="alert">The PIN was wrong 5 times. You can try again in ${plural(mins, 'minute')}.</p>` : html`<${Btn} on=${enter} off=${!ready}>Log in<//>${err ? html`<p class="amb" role="alert">${err}</p>` : html`<p class="s mid">The first login on this phone needs internet. After that, you can log in and log Keiko without it.</p>`}`}
@@ -304,6 +323,7 @@ function RecordsTab() {
     ${!store.online && html`<p class="s mid">You are offline. This is the last copy, from ${store.at ? new Date(store.at).toLocaleString('en-GB', { timeZone: 'Asia/Manila', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) : 'before'}.</p>`}
     <${Record} r=${st().mine} show=${show} own/>
     ${n === 0 && st().notices.length > 0 && html`<button type="button" class="lnk" onClick=${() => go('notices')}>See older changes</button>`}
+    <section class="card sec"><div><h2>Share the app</h2><p class="s">Send the link to a fellow member. To log in, they need a PIN from the dojo admin.</p></div><${Btn} two on=${share}>Share the app<//></section>
     <section class="card sec"><div><h2>App updates</h2><p class="s">The app gets the newest version each time you open it with internet. This phone has version ${APP_VERSION}.</p></div><${Btn} two on=${updateNow}>Update now<//></section><//>
     ${sheet === 'show' && html`<${Sheet} close=${() => setSheet('')}><div><h3>Choose what to show</h3><p class="s">This only changes your own screen.</p></div><div>${SHOW.map(([x, l]) => html`<label class="check"><span>${l}</span><input type="checkbox" checked=${!!show[x]} onChange=${() => flip(x)}/></label>`)}</div><${Btn} on=${() => setSheet('')}>Done<//><//>`}
     ${sheet === 'out' && html`<${Sheet} close=${() => setSheet('')}><h3>Log out of this phone?</h3>${D.canReturn()
