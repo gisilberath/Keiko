@@ -445,7 +445,12 @@ var Keiko = (function () {
 
     // ----- dojo admins
     saveMember: function (db, me, q, env) {
-      boss(me); var m = q.id && person(db, q.id), name = clip(q.name, 80), twin = byName(db, name);
+      // A sensei who is not an admin may register a NEW member and give the first PIN, nothing else. Counts from before the app stay with the admin.
+      if (!yes(me.admin)) {
+        if (me.tag !== 'Sensei' || q.id) boss(me);
+        q = { name: q.name, grade: q.grade, last: q.last, aikikai: q.aikikai, yuk: q.yuk, pin: q.pin, tag: 'Member', before: q.grade === '6th Kyu' ? 0 : '', active: true };
+      }
+      var m = q.id && person(db, q.id), name = clip(q.name, 80), twin = byName(db, name);
       if (!name) fail('Please enter a name.'); if (/,/.test(name)) fail('Please write the name without a comma.'); if (twin && twin !== m) fail('There is already a member called ' + twin.name + '.');
       if (q.last && (!isDate(q.last) || q.last > env.today)) fail('The last grading day is not right.');
       if (q.before !== '' && q.before != null && !(+q.before >= 0 && +q.before < 100000)) fail('Keiko before the app must be a number.');
@@ -582,7 +587,7 @@ var Keiko = (function () {
 
   // ---------- what one person may see
   function view(db, me, env) {
-    var today = env.today, isStaff = me.tag === 'Sensei' || yes(me.admin), admin = yes(me.admin), login1 = by(db.logins, 'pid', me.id), out = { today: today, cancels: true, abroad: true };
+    var today = env.today, isStaff = me.tag === 'Sensei' || yes(me.admin), admin = yes(me.admin), login1 = by(db.logins, 'pid', me.id), out = { today: today, cancels: true, abroad: true, senseiAdds: true };
     out.me = { id: me.id, name: me.name, grade: me.grade, tag: me.tag, admin: admin, fresh: !!login1 && login1.fresh === 'Yes', shown: me.tag === 'Sensei' ? sname(db, me.id) : me.name };
     if (out.me.fresh) return out;
     var live = db.members.filter(active).sort(function (a, b) { return a.name < b.name ? -1 : 1; });
