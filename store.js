@@ -20,6 +20,9 @@ export const addDays = (d, n) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7
 export const diff = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 864e5);
 export const today = () => addDays(manila(), store.skew);
 
+// opened from the Home screen icon, or in a browser tab
+export const openedAs = () => (navigator.standalone === true || matchMedia('(display-mode: standalone)').matches ? 'app' : 'browser');
+
 // ---------- talking to the Google Sheet (or to the demo)
 let core, db;
 async function demoCall(req) {
@@ -92,7 +95,7 @@ async function send(extra) {
   const ops = mineOut().slice(0, 40).map(({ id, op, data }) => ({ id, op, data })), mine = store.state?.me?.id;
   store.busy = true; tell();
   try {
-    const ans = await call({ token: store.token, ops: extra ? [...ops, extra] : ops });
+    const ans = await call({ token: store.token, ops: extra ? [...ops, extra] : ops, mode: openedAs() });
     store.online = true;
     if (!ans.ok) {
       if (ans.code === 'login') { if (store.state) setLock(store.state.me.id, null); store.token = null; store.asked = true; save(); }
@@ -131,7 +134,7 @@ export const login = (name, pin) => inLine(async () => {
     const [id, lock] = Object.entries(locks()).find(([, l]) => l.name === nameKey(name)) || [];
     const fits = !!lock?.hash && !!lock.token && lock.until <= Date.now() && !!crypto.subtle && (await hashPin(pin, lock.salt)) === lock.hash;
     let ans;
-    try { ans = await call({ login: { name, pin } }, fits ? 6000 : 40000); } catch (e) { // the dojo cannot be asked
+    try { ans = await call({ login: { name, pin }, mode: openedAs() }, fits ? 6000 : 40000); } catch (e) { // the dojo cannot be asked
       store.online = false;
       if (!lock?.token) return { ok: false, code: 'offline', error: why(e) + ' This name has not logged out of this phone before, so it needs internet.' };
       if (lock.until > Date.now()) return { ok: false, code: 'wait:' + Math.ceil((lock.until - Date.now()) / 60000) };
@@ -166,7 +169,7 @@ function guess(s, op, d) {
   if (op === 'submit') { const day = s.days.find((x) => x.date === d.date && !!x.ev === !!d.ev); if (day) day.sent = true; if (!d.late && !s.mine.log.some((l) => l.d === d.date)) s.mine.log.unshift({ d: d.date, s: d.taught ? 'You taught' : d.shown || '', t: 'phone' }); s.mine.log.sort((a, b) => (a.d < b.d ? 1 : -1)); }
   if (op === 'addGuest' && !s.guests.some((g) => g.id === d.id)) s.guests.push({ ...d, a: !!d.aikikai, y: !!d.yuk, days: [] });
   if (op === 'addGuestSensei' && !s.gsensei.some((g) => g.id === d.id)) s.gsensei.push({ ...d, a: !!d.aikikai, y: !!d.yuk, days: [] });
-  if (op === 'addExtra' && !s.mine.extras.some((x) => x.id === d.id)) { s.mine.extras.unshift({ id: d.id, d: d.date, w: d.where, dojo: d.dojo, s: d.sensei, note: d.notes, from: d.from || '', to: d.to || '', who: (d.who || []).map(name) }); s.mine.xn = (s.mine.xn || 0) + 1; s.mine.extras.sort((a, b) => (a.d < b.d ? 1 : -1)); const m = s.mine.months.find((x) => x.m === d.date.slice(0, 7)); if (m) m[d.where === 'Our dojo' ? 'b' : 'x']++; }
+  if (op === 'addExtra' && !s.mine.extras.some((x) => x.id === d.id)) { s.mine.extras.unshift({ id: d.id, d: d.date, w: d.where, dojo: d.dojo, s: d.sensei, note: d.notes, from: d.from || '', to: d.to || '', taught: !!d.taught, who: (d.who || []).map(name) }); s.mine.xn = (s.mine.xn || 0) + 1; if (d.taught && d.date.slice(0, 4) === today().slice(0, 4)) s.mine.classes = (s.mine.classes || 0) + 1; s.mine.extras.sort((a, b) => (a.d < b.d ? 1 : -1)); const m = s.mine.months.find((x) => x.m === d.date.slice(0, 7)); if (m) m[d.where === 'Our dojo' ? 'b' : 'x']++; }
   if (op === 'shareExtra') s.mine.share = d.on;
   if (op === 'seen') s.notices.forEach((n) => { n.seen = true; });
   const c = (op === 'confirm' || op === 'lateName' || op === 'myCount') && s.confirm.find((x) => x.key === d.key);
